@@ -16,10 +16,12 @@ use databend_common_ast::ast::AlterViewStmt;
 use databend_common_ast::ast::CreateViewStmt;
 use databend_common_ast::ast::DescribeViewStmt;
 use databend_common_ast::ast::DropViewStmt;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::RefreshLineageStmt;
 use databend_common_ast::ast::ShowLimit;
 use databend_common_ast::ast::ShowViewsStmt;
 use databend_common_ast::ast::Statement;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_ast::visit::WalkMut;
@@ -79,7 +81,7 @@ impl Binder {
             .collect::<Vec<_>>();
         let mut visitor = ViewRewriter::new(&database, self.name_resolution_ctx.clone());
         query.walk_mut(&mut visitor)?;
-        let subquery = format!("{}", query);
+        let subquery = format_sql(&query, FormatOptions::PERSISTED)?;
         let query_plan = if lineage_enabled() {
             match self.view_query_plan(&query, &catalog, &database).await {
                 Ok(plan) => Some(Box::new(plan)),

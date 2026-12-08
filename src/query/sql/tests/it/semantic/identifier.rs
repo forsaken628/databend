@@ -14,13 +14,23 @@
 
 use std::io::Write;
 
+use databend_common_ast::ast::ColumnID;
+use databend_common_ast::ast::ColumnRef;
+use databend_common_ast::ast::Expr;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::Identifier;
+use databend_common_ast::ast::SelectTarget;
+use databend_common_ast::ast::SetExpr;
+use databend_common_ast::ast::Statement;
+use databend_common_ast::ast::TableReference;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::display_ident;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_sql;
 use databend_common_ast::parser::tokenize_sql;
 use databend_common_exception::Result;
 use databend_common_sql::NameResolutionContext;
+use databend_common_sql::resolved_name_ident;
 
 use crate::framework::golden::open_golden_file;
 use crate::framework::golden::write_case_title;
@@ -172,5 +182,48 @@ fn test_identifier_semantics() -> Result<()> {
     )?;
     writeln!(file)?;
 
+    Ok(())
+}
+
+/// An identifier the code builds for a resolved name resolves to that name again when
+/// the AST is persisted and parsed back.
+#[test]
+fn test_resolved_name_ident_parses_back() -> Result<()> {
+    let context = NameResolutionContext::default();
+    for name in [
+        "pan", "Pan", "my col", "from", "row", "select", "default", "a`b", r#"a\"b"#, "列", "~",
+    ] {
+        let ident = resolved_name_ident(None, name);
+        let sql = format!(
+            "SELECT {ident} FROM {ident}.t",
+            ident = format_sql(&ident, FormatOptions::PERSISTED)?
+        );
+        let (Statement::Query(query), _) = parse_sql(&tokenize_sql(&sql)?, Dialect::MySQL)? else {
+            panic!("{sql}");
+        };
+        let SetExpr::Select(select) = &query.body else {
+            panic!("{sql}");
+        };
+        let SelectTarget::AliasedExpr { expr, .. } = &select.select_list[0] else {
+            panic!("{sql}");
+        };
+        let Expr::ColumnRef {
+            column:
+                ColumnRef {
+                    column: ColumnID::Name(column),
+                    ..
+                },
+            ..
+        } = expr.as_ref()
+        else {
+            panic!("{sql}");
+        };
+        assert_eq!(context.normalize_identifier(column).name, name, "{sql}");
+        let TableReference::Table { table, .. } = &select.from[0] else {
+            panic!("{sql}");
+        };
+        let database = table.database.as_ref().unwrap();
+        assert_eq!(context.normalize_identifier(database).name, name, "{sql}");
+    }
     Ok(())
 }

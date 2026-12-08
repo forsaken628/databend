@@ -14,14 +14,14 @@
 
 use std::sync::Arc;
 
+use databend_common_ast::Span;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::MapAccessor;
 use databend_common_ast::ast::quote::ident_needs_quote;
-use databend_common_ast::ast::quote::ident_opt_quote;
-use databend_common_ast::parser::Dialect;
+use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::ErrorCode;
 use databend_common_exception::Result;
@@ -129,6 +129,18 @@ pub fn normalize_identifier(ident: &Identifier, context: &NameResolutionContext)
     context.normalize_identifier(ident)
 }
 
+/// The quote of an identifier that names `name`, a name that is already resolved, so
+/// that it resolves to `name` again when the AST is written as SQL text and parsed:
+/// a name that is not a plain lowercase name is quoted.
+pub fn resolved_name_quote(name: &str) -> Option<char> {
+    (name != name.to_lowercase() || ident_needs_quote_anywhere(name)).then_some('`')
+}
+
+/// An identifier for `name`, a name that is already resolved: see [`resolved_name_quote`].
+pub fn resolved_name_ident(span: Span, name: &str) -> Identifier {
+    Identifier::from_name_with_quoted(span, name, resolved_name_quote(name))
+}
+
 pub fn compare_table_name(
     table_name1: &str,
     table_name2: &str,
@@ -209,6 +221,13 @@ impl<'a> VariableNormalizer<'a> {
             if let Some(Scalar::String(s)) = scalar {
                 normalized_ident.name = s;
                 normalized_ident.ident_type = IdentifierType::None;
+                // The value is a name, not SQL text. It has been resolved like an unquoted
+                // identifier, so a value that only reads back as this one identifier when
+                // quoted is folded like that here, then quoted.
+                if ident_needs_quote_anywhere(&normalized_ident.name) {
+                    normalized_ident = self.ctx.normalize_identifier(&normalized_ident);
+                    normalized_ident.quote = Some('`');
+                }
             } else {
                 self.error = Some(ErrorCode::SemanticError(format!(
                     "invalid variable identifier {} in session",
@@ -242,6 +261,6 @@ impl<'a> StoredKeyNormalizer<'a> {
             return;
         };
         *ident = self.ctx.normalize_identifier(ident);
-        ident.quote = ident_opt_quote(&ident.name, false, true, Dialect::default());
+        ident.quote = resolved_name_quote(&ident.name);
     }
 }

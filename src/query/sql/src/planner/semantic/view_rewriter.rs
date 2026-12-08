@@ -14,7 +14,6 @@
 
 use std::collections::HashSet;
 
-use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::Query;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::visit::VisitControl;
@@ -24,6 +23,7 @@ use databend_common_ast::visit::Walk;
 
 use crate::NameResolutionContext;
 use crate::normalize_identifier;
+use crate::resolved_name_ident;
 
 /// Qualifies table references without qualifying possible CTE references.
 ///
@@ -74,7 +74,7 @@ impl VisitorMut for ViewRewriter {
                 .as_ref()
                 .is_some_and(|names| names.contains(&name))
             {
-                table.database = Some(Identifier::from_name(*span, self.current_database.clone()));
+                table.database = Some(resolved_name_ident(*span, &self.current_database));
             }
         }
         Ok(VisitControl::Continue)

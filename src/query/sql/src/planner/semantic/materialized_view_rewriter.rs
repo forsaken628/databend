@@ -22,6 +22,7 @@ use databend_common_ast::ast::BinaryOperator;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Expr;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::FunctionCall;
 use databend_common_ast::ast::GroupBy;
 use databend_common_ast::ast::Identifier;
@@ -33,7 +34,7 @@ use databend_common_ast::ast::SelectTarget;
 use databend_common_ast::ast::SetExpr;
 use databend_common_ast::ast::Statement;
 use databend_common_ast::ast::TableReference;
-use databend_common_ast::ast::quote::ident_opt_quote;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_sql;
 use databend_common_ast::parser::tokenize_sql;
@@ -55,6 +56,7 @@ use databend_common_meta_app::schema::TableMeta;
 use crate::MetadataRef;
 use crate::NameResolutionContext;
 use crate::normalize_identifier;
+use crate::resolved_name_ident;
 
 /// Parse persisted materialized-view SQL and require a query statement.
 ///
@@ -123,14 +125,10 @@ pub fn check_materialized_view_source_without_policy(
 ///
 /// MV definitions and refresh statements are serialized and parsed again, or planned with
 /// identifier normalization. An unquoted identifier is lowercased by both, so a name with
-/// uppercase letters or characters outside an unquoted identifier must keep a quote. The quote is
-/// the PostgreSQL one used to parse persisted MV SQL.
+/// uppercase letters, a reserved keyword or characters outside an unquoted identifier must
+/// keep a quote.
 pub fn materialized_view_ident(name: &str) -> Identifier {
-    Identifier::from_name_with_quoted(
-        None,
-        name,
-        ident_opt_quote(name, false, true, Dialect::PostgreSQL),
-    )
+    resolved_name_ident(None, name)
 }
 
 /// Build `SELECT <target> FROM <source>` for each star target of an MV definition, in
@@ -393,14 +391,13 @@ impl MaterializedViewRewriter {
                 ));
             };
             let physical_field_count = AggregateFieldCounter::count(expr);
-            let default_expr = self
-                .rewrite_aggregate_expr(
-                    expr,
-                    output_name,
-                    physical_field_count,
-                    &mut aggregate_targets,
-                )?
-                .to_string();
+            let default_expr = self.rewrite_aggregate_expr(
+                expr,
+                output_name,
+                physical_field_count,
+                &mut aggregate_targets,
+            )?;
+            let default_expr = format_sql(&default_expr, FormatOptions::PERSISTED)?;
             self.logical_define_exprs.push(default_expr);
         }
 
@@ -448,12 +445,13 @@ impl MaterializedViewRewriter {
                     {
                         // The first output is an identity projection of its physical column;
                         // later outputs persist an expression referencing that column.
-                        self.logical_define_exprs[output_index] =
-                            if output_index == first_output_index {
-                                name.clone()
-                            } else {
-                                materialized_view_ident(&name).to_string()
-                            };
+                        let define_expr = if output_index == first_output_index {
+                            name.clone()
+                        } else {
+                            let ident = materialized_view_ident(&name);
+                            format_sql(&ident, FormatOptions::PERSISTED)?
+                        };
+                        self.logical_define_exprs[output_index] = define_expr;
                     }
                 }
                 aggregate_targets.push(AggregateExprRewriter::target(
@@ -1355,7 +1353,7 @@ mod tests {
         ]])?;
         assert_eq!(
             query.to_string(),
-            "SELECT id, ts, \"Payload\" FROM t ORDER BY ts DESC LIMIT 3"
+            "SELECT id, ts, `Payload` FROM t ORDER BY ts DESC LIMIT 3"
         );
 
         let checker = MaterializedViewChecker::check_query(&query);
@@ -1392,7 +1390,7 @@ mod tests {
         // keep a quote.
         assert_eq!(
             query.to_string(),
-            "SELECT id AS \"Key\", amount AS \"my value\", change$row_id AS _mv_source_row_id FROM default.t"
+            "SELECT id AS `Key`, amount AS `my value`, change$row_id AS _mv_source_row_id FROM default.t"
         );
 
         let (query, rewriter) = rewrite_with_columns(
@@ -1401,20 +1399,20 @@ mod tests {
         )?;
         assert_eq!(
             query.to_string(),
-            "SELECT sum_state(amount) AS \"Avg$sys_facade$0\", count_state(amount) AS \"Avg$sys_facade$1\", category AS \"Group\" FROM default.t GROUP BY category"
+            "SELECT sum_state(amount) AS `Avg$sys_facade$0`, count_state(amount) AS `Avg$sys_facade$1`, category AS `Group` FROM default.t GROUP BY category"
         );
         assert_eq!(rewriter.logical_define_exprs()[0], "Group");
-        assert_eq!(rewriter.logical_define_exprs()[1], "\"Group\"");
-        assert!(rewriter.logical_define_exprs()[2].starts_with("\"Avg$sys_facade$0\" / "));
+        assert_eq!(rewriter.logical_define_exprs()[1], "`Group`");
+        assert!(rewriter.logical_define_exprs()[2].starts_with("`Avg$sys_facade$0` / "));
 
         // Unquoted names follow the default rule and are lowercased; quoted names keep their
-        // case and their quote.
+        // case and a quote.
         let (query, rewriter) =
             rewrite("SELECT Id, amount AS Total, category AS \"Kind\", \"Region\" FROM t")?;
         assert_eq!(rewriter.logical_names(), ["id", "total", "Kind", "Region"]);
         assert_eq!(
             query.to_string(),
-            "SELECT Id AS id, amount AS total, category AS \"Kind\", \"Region\" AS \"Region\", change$row_id AS _mv_source_row_id FROM default.t"
+            "SELECT Id AS id, amount AS total, category AS `Kind`, \"Region\" AS `Region`, change$row_id AS _mv_source_row_id FROM default.t"
         );
         Ok(())
     }

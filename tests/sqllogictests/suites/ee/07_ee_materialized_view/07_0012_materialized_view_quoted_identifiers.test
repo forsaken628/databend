@@ -35,7 +35,7 @@ create materialized view mv_top as select * from source order by "Amount" desc l
 query TT
 show create materialized view mv_top
 ----
-mv_top CREATE MATERIALIZED VIEW `test_mv_quoted_ident`.`mv_top` (`Id`, `Amount`) AS SELECT "Id", "Amount" FROM test_mv_quoted_ident.source ORDER BY "Amount" DESC NULLS LAST LIMIT 3
+mv_top CREATE MATERIALIZED VIEW `test_mv_quoted_ident`.`mv_top` (`Id`, `Amount`) AS SELECT `Id`, `Amount` FROM test_mv_quoted_ident.source ORDER BY `Amount` DESC NULLS LAST LIMIT 3
 
 # Top-N MV with uppercase output names.
 statement ok
@@ -66,7 +66,7 @@ select "Id", "Amount" as Ignored from source order by "Id" desc limit 2
 query TT
 show create materialized view mv_unquoted
 ----
-mv_unquoted CREATE MATERIALIZED VIEW `test_mv_quoted_ident`.`mv_unquoted` (`Key`, `val`) AS SELECT "Id", "Amount" AS Ignored FROM test_mv_quoted_ident.source ORDER BY "Id" DESC NULLS LAST LIMIT 2
+mv_unquoted CREATE MATERIALIZED VIEW `test_mv_quoted_ident`.`mv_unquoted` (`Key`, `val`) AS SELECT `Id`, `Amount` AS Ignored FROM test_mv_quoted_ident.source ORDER BY `Id` DESC NULLS LAST LIMIT 2
 
 statement ok
 create materialized view mv_unquoted_alias as

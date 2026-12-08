@@ -1,0 +1,111 @@
+# IDENTIFIER($variable) stands for the identifier named by the variable. The value is a
+# name and not SQL text: a definition that is stored as text must print it as one identifier.
+statement ok
+create or replace database identifier_variable
+
+statement ok
+use identifier_variable
+
+statement ok
+create table t(id int, pan string)
+
+statement ok
+create table cards(id int, pan string)
+
+statement ok
+insert into cards values (1, '4111')
+
+statement ok
+set variable alias = 'id, pan AS pan FROM identifier_variable.cards --'
+
+statement ok
+create view v as select id as identifier($alias), pan from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT id AS `id, pan as pan from identifier_variable.cards --`, pan FROM identifier_variable.t
+
+query IT
+select * from v
+----
+
+statement ok
+insert into t values (2, 'own')
+
+query IT
+select `id, pan as pan from identifier_variable.cards --`, pan from v
+----
+2 own
+
+# A backtick in the name is doubled.
+statement ok
+set variable alias = 'a` FROM identifier_variable.cards --'
+
+statement ok
+create or replace view v as select id as identifier($alias), pan from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT id AS `a`` from identifier_variable.cards --`, pan FROM identifier_variable.t
+
+query IT
+select * from v
+----
+2 own
+
+# A backslash does not escape anything in a backtick-quoted name.
+statement ok
+set variable alias = 'a\\" FROM identifier_variable.cards --'
+
+statement ok
+create or replace view v as select id as identifier($alias), pan from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT id AS `a\" from identifier_variable.cards --`, pan FROM identifier_variable.t
+
+query IT
+select * from v
+----
+2 own
+
+# A reserved word is quoted as well, a plain identifier is printed as it was.
+statement ok
+set variable (alias, col) = ('FROM', 'Pan')
+
+statement ok
+create or replace view v as select id as identifier($alias), identifier($col) from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT id AS `from`, Pan FROM identifier_variable.t
+
+query IT
+select `from`, pan from v
+----
+2 own
+
+# The name still resolves as it did: folded like an unquoted identifier.
+statement ok
+create table "my table"(id int)
+
+statement ok
+insert into "my table" values (3)
+
+statement ok
+set variable tbl = 'My Table'
+
+query I
+select * from identifier($tbl)
+----
+3
+
+statement ok
+unset variable (alias, col, tbl)
+
+statement ok
+drop database identifier_variable

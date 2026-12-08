@@ -38,6 +38,7 @@ use databend_common_ast::ast::DropTableStmt;
 use databend_common_ast::ast::Engine;
 use databend_common_ast::ast::ExistsTableStmt;
 use databend_common_ast::ast::Expr as AstExpr;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::FunctionCall;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::IntervalKind;
@@ -68,6 +69,8 @@ use databend_common_ast::ast::VacuumDropTableStmt;
 use databend_common_ast::ast::VacuumTableStmt;
 use databend_common_ast::ast::VacuumTablesStmt;
 use databend_common_ast::ast::VacuumTemporaryFiles;
+use databend_common_ast::ast::format_sql;
+use databend_common_ast::ast::format_sql_alternate;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_ast::parser::parse_sql;
@@ -2746,7 +2749,7 @@ impl Binder {
                     let scalar_expr = binder.bind(expr)?;
 
                     (
-                        Constraint::Check(expr.to_string()),
+                        Constraint::Check(format_sql(expr, FormatOptions::PERSISTED)?),
                         scalar_expr.used_columns(),
                     )
                 }
@@ -3018,7 +3021,7 @@ impl Binder {
         // Resolve names with the defining session, then store them canonically.
         let mut normalized = ttl_expr.clone();
         normalized.drive_mut(&mut StoredKeyNormalizer::new(&self.name_resolution_ctx));
-        Ok(format!("{normalized:#}"))
+        Ok(format_sql_alternate(&normalized, FormatOptions::PERSISTED)?)
     }
 
     #[async_backtrace::framed]
@@ -3196,7 +3199,7 @@ impl Binder {
             }
 
             stored_key.drive_mut(&mut normalizer);
-            table_keys.push(format!("{stored_key:#}"));
+            table_keys.push(format_sql_alternate(&stored_key, FormatOptions::PERSISTED)?);
         }
 
         Ok(table_keys)
