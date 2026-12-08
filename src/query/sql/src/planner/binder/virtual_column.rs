@@ -22,6 +22,7 @@ use databend_common_ast::ast::CTE;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Expr;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::Literal;
 use databend_common_ast::ast::MapAccessor;
@@ -34,6 +35,7 @@ use databend_common_ast::ast::ShowVirtualColumnsStmt;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::VacuumVirtualColumnStmt;
 use databend_common_ast::ast::With;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_ast::visit::VisitControl;
 use databend_common_ast::visit::Visitor;
@@ -151,7 +153,10 @@ impl Binder {
                 select_builder.build()
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!("({selection})"));
+                select_builder.with_filter(format!(
+                    "({})",
+                    format_sql(&selection, FormatOptions::SESSION_SQL)?
+                ));
                 select_builder.build()
             }
         };

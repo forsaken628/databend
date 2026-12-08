@@ -24,6 +24,7 @@ use ethnum::i256;
 use super::quote::QuotedString;
 use crate::ParseError;
 use crate::Span;
+use crate::ast::ColumnNameFormat;
 use crate::ast::FormatError;
 use crate::ast::FormatResult;
 use crate::ast::IdentifierFormat;
@@ -32,6 +33,7 @@ use crate::ast::SqlWriter;
 use crate::ast::format::impl_display_by_sql_format;
 use crate::ast::quote::QuotedIdent;
 use crate::ast::quote::ident_needs_quote;
+use crate::ast::quote::ident_opt_quote;
 
 // Identifier of table name or column name.
 #[derive(Debug, Clone, PartialEq, Eq, Drive, DriveMut)]
@@ -85,8 +87,8 @@ impl Identifier {
 
 impl SqlFormat for Identifier {
     fn fmt_sql(&self, f: &mut SqlWriter<'_>) -> FormatResult {
-        if f.options().identifier == IdentifierFormat::Persisted {
-            return self.fmt_persisted(f);
+        if f.options().identifier == IdentifierFormat::RoundTrip {
+            return self.fmt_round_trip(f);
         }
         if self.is_hole() {
             write!(f, "IDENTIFIER(:{})", self.name)
@@ -101,12 +103,12 @@ impl SqlFormat for Identifier {
 }
 
 impl Identifier {
-    /// See [`IdentifierFormat::Persisted`].
-    fn fmt_persisted(&self, f: &mut SqlWriter<'_>) -> FormatResult {
+    /// See [`IdentifierFormat::RoundTrip`].
+    fn fmt_round_trip(&self, f: &mut SqlWriter<'_>) -> FormatResult {
         if self.is_hole() || self.is_variable() {
             return Err(FormatError::Unsupported(ParseError(
                 self.span,
-                format!("unresolved identifier {self} cannot be stored as SQL text"),
+                format!("unresolved identifier {self} cannot be written as SQL text"),
             )));
         }
         if self.is_quoted() {
@@ -115,7 +117,7 @@ impl Identifier {
             Err(FormatError::Unsupported(ParseError(
                 self.span,
                 format!(
-                    "identifier {} is not quoted and cannot be stored as SQL text",
+                    "identifier {} is not quoted and cannot be written as SQL text",
                     QuotedString(&self.name, '\'')
                 ),
             )))
@@ -224,19 +226,43 @@ impl SqlFormat for ColumnRef {
     fn fmt_sql(&self, f: &mut SqlWriter<'_>) -> FormatResult {
         assert!(self.database.is_none() || (self.database.is_some() && self.table.is_some()));
 
-        if f.alternate() {
-            write!(f, "{}", self.column)?;
-            return Ok(());
+        if !f.alternate() {
+            if let Some(database) = &self.database {
+                write!(f, "{}.", database)?;
+            }
+            if let Some(table) = &self.table {
+                write!(f, "{}.", table)?;
+            }
         }
+        self.fmt_column(f)
+    }
+}
 
-        if let Some(database) = &self.database {
-            write!(f, "{}.", database)?;
+impl ColumnRef {
+    /// See [`ColumnNameFormat`].
+    fn fmt_column(&self, f: &mut SqlWriter<'_>) -> FormatResult {
+        match (f.options().column_name, &self.column) {
+            (
+                ColumnNameFormat::Session {
+                    dialect,
+                    force_quoted_ident,
+                    quoted_ident_case_sensitive,
+                },
+                ColumnID::Name(ident),
+            ) => {
+                let ident = Identifier {
+                    quote: ident_opt_quote(
+                        &ident.name,
+                        force_quoted_ident,
+                        quoted_ident_case_sensitive,
+                        dialect,
+                    ),
+                    ..ident.clone()
+                };
+                write!(f, "{}", ident)
+            }
+            _ => write!(f, "{}", self.column),
         }
-        if let Some(table) = &self.table {
-            write!(f, "{}.", table)?;
-        }
-        write!(f, "{}", self.column)?;
-        Ok(())
     }
 }
 

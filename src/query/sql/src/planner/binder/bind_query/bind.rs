@@ -24,6 +24,7 @@ use databend_common_ast::ast::CreateTableSource;
 use databend_common_ast::ast::CreateTableStmt;
 use databend_common_ast::ast::Engine;
 use databend_common_ast::ast::Expr;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::Query;
 use databend_common_ast::ast::SetExpr;
@@ -31,6 +32,7 @@ use databend_common_ast::ast::TableAlias;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::TableType;
 use databend_common_ast::ast::With;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::visit::VisitControl;
 use databend_common_ast::visit::Visitor;
 use databend_common_ast::visit::VisitorMut;
@@ -53,6 +55,7 @@ use crate::plans::BoundColumnRef;
 use crate::plans::ScalarExpr;
 use crate::plans::Sort;
 use crate::plans::SortItem;
+use crate::resolved_name_ident;
 
 #[derive(Debug, Default)]
 struct CTERefCounter {
@@ -340,8 +343,8 @@ impl Binder {
         let catalog = self.ctx.get_current_catalog();
         let create_table_stmt = CreateTableStmt {
             create_option: CreateOption::Create,
-            catalog: Some(Identifier::from_name(Span::None, catalog.clone())),
-            database: Some(Identifier::from_name(Span::None, database.clone())),
+            catalog: Some(resolved_name_ident(Span::None, &catalog)),
+            database: Some(resolved_name_ident(Span::None, &database)),
             table: table_identifier,
             source,
             engine: Some(engine),
@@ -360,7 +363,7 @@ impl Binder {
             table_type: TableType::Temporary,
         };
 
-        let create_table_sql = create_table_stmt.to_string();
+        let create_table_sql = format_sql(&create_table_stmt, FormatOptions::SESSION_SQL)?;
         log::info!("[CTE]create_table_sql: {create_table_sql}");
         if let Some(subquery_executor) = &self.subquery_executor {
             let scope = self.definition_scope.clone();
@@ -415,10 +418,10 @@ impl VisitorMut for TableNameReplacer {
                         keep_database_name: false,
                     });
                 }
-                table.table.name.clone_from(new_name);
+                table.table = resolved_name_ident(table.table.span, new_name);
                 // Temporary CTE tables live in the session namespace, not in the view.
-                table.catalog = Some(Identifier::from_name(*span, self.catalog.clone()));
-                table.database = Some(Identifier::from_name(*span, self.database.clone()));
+                table.catalog = Some(resolved_name_ident(*span, &self.catalog));
+                table.database = Some(resolved_name_ident(*span, &self.database));
             }
         }
         Ok(VisitControl::Continue)
@@ -433,7 +436,7 @@ impl VisitorMut for TableNameReplacer {
         {
             // The table reference now names the session temporary table, so a
             // database-qualified column must follow it there.
-            *database = Identifier::from_name(database.span, self.database.clone());
+            *database = resolved_name_ident(database.span, &self.database);
         }
         Ok(VisitControl::Continue)
     }
@@ -461,7 +464,7 @@ impl TableNameReplacer {
         let Some(new_name) = self.new_name.get(&name) else {
             return false;
         };
-        identifier.name.clone_from(new_name);
+        *identifier = resolved_name_ident(identifier.span, new_name);
         true
     }
 }

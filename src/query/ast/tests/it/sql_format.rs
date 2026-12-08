@@ -193,3 +193,48 @@ fn test_persisted_alternate() {
         "t.`Col` + db.t.c"
     );
 }
+
+#[test]
+fn test_show_create_quotes_column_names_for_the_session() {
+    // A stored key holds resolved column names; `SHOW CREATE` quotes them as the
+    // session needs, and leaves the other identifiers as written.
+    let expr = parse_expr(
+        &tokenize_sql(r#"to_date(`EventTime`) + "col 1" + col2 + v:`Key`"#).unwrap(),
+        Dialect::PostgreSQL,
+    )
+    .unwrap();
+    let show = |dialect, force_quoted_ident, quoted_ident_case_sensitive| {
+        format_sql_alternate(
+            &expr,
+            FormatOptions::show_create(dialect, force_quoted_ident, quoted_ident_case_sensitive),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        show(Dialect::PostgreSQL, false, true),
+        r#"to_date("EventTime") + "col 1" + col2 + v:`Key`"#
+    );
+    assert_eq!(
+        show(Dialect::MySQL, false, true),
+        "to_date(`EventTime`) + `col 1` + col2 + v:`Key`"
+    );
+    assert_eq!(
+        show(Dialect::PostgreSQL, true, true),
+        r#"to_date("EventTime") + "col 1" + "col2" + "v":`Key`"#
+    );
+    assert_eq!(
+        show(Dialect::PostgreSQL, false, false),
+        r#"to_date(EventTime) + "col 1" + col2 + v:`Key`"#
+    );
+}
+
+#[test]
+fn test_session_sql_is_round_trip() {
+    let stmt = parse_query(
+        r#"SELECT a AS "Q" FROM t WHERE "b" = 1"#,
+        Dialect::PostgreSQL,
+    );
+    let sql = format_sql(&stmt, FormatOptions::SESSION_SQL).unwrap();
+    assert_eq!(sql, "SELECT a AS `Q` FROM t WHERE `b` = 1");
+    assert_eq!(sql, persisted(&stmt));
+}

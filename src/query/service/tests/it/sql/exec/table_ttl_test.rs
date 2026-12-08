@@ -281,9 +281,9 @@ async fn test_ttl_stored_name_resolution_preserves_case() -> Result<()> {
     // of the current session's name-resolution settings.
     for (i, (unquoted, quoted, column, input, expected)) in [
         ("0", "0", "EventTime", "EventTime", "eventtime"),
-        ("0", "1", "\"EventTime\"", "\"EventTime\"", "\"EventTime\""),
-        ("1", "0", "EventTime", "EventTime", "\"EventTime\""),
-        ("1", "1", "EventTime", "EventTime", "\"EventTime\""),
+        ("0", "1", "\"EventTime\"", "\"EventTime\"", "`EventTime`"),
+        ("1", "0", "EventTime", "EventTime", "`EventTime`"),
+        ("1", "1", "EventTime", "EventTime", "`EventTime`"),
     ]
     .iter()
     .enumerate()
@@ -347,7 +347,7 @@ async fn test_ttl_stored_name_resolution_preserves_case() -> Result<()> {
             .get_table(&fixture.default_tenant(), "default", &name)
             .await?;
         let ttl = table.get_table_info().meta.ttl.as_deref().unwrap();
-        assert_eq!(ttl, "\"NewTime\" + INTERVAL 1 DAY");
+        assert_eq!(ttl, "`NewTime` + INTERVAL 1 DAY");
         databend_common_sql::validate_stored_ttl_expr(
             fixture.new_query_ctx().await?,
             table.schema(),

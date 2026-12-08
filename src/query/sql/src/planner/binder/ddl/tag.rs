@@ -17,12 +17,14 @@ use databend_common_ast::ast::AlterObjectTagStmt;
 use databend_common_ast::ast::AlterObjectTagTarget;
 use databend_common_ast::ast::CreateTagStmt;
 use databend_common_ast::ast::DropTagStmt;
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::Literal;
 use databend_common_ast::ast::ProcedureIdentity as AstProcedureIdentity;
 use databend_common_ast::ast::ShowLimit;
 use databend_common_ast::ast::ShowTagsStmt;
 use databend_common_ast::ast::TagSetItem;
+use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_exception::ErrorCode;
@@ -117,7 +119,10 @@ impl Binder {
                 ));
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!("({selection})"));
+                select_builder.with_filter(format!(
+                    "({})",
+                    format_sql(&selection, FormatOptions::SESSION_SQL)?
+                ));
             }
             None => {}
         }

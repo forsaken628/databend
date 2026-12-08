@@ -325,7 +325,7 @@ async fn test_cluster_key_storage_and_legacy_names() -> Result<()> {
         .get_table("default", "default", "cluster_default_names")
         .await?;
     let (_, cluster_key) = table.cluster_key_meta().unwrap();
-    assert_eq!(cluster_key, "(\"EventTime\")");
+    assert_eq!(cluster_key, "(`EventTime`)");
 
     // Simulate metadata written by an older version, then exercise the real
     // schema-change revalidation path.

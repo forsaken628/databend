@@ -17,11 +17,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::FunctionCall;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::Statement;
 use databend_common_ast::ast::TableReference;
+use databend_common_ast::ast::format_sql;
 use databend_common_catalog::table::Table;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::Result;
@@ -129,8 +131,13 @@ impl Planner {
             .map(|source| mv_fingerprint(source.1, &mv_source_bindings[source]))
             .collect::<Vec<_>>();
 
+        // The key must tell different statements apart, which `Display` does not
+        // guarantee. A statement that cannot be written as SQL is not cached.
+        let Ok(stmt_sql) = format_sql(stmt, FormatOptions::SESSION_SQL) else {
+            return Ok(None);
+        };
         let cache_key = self.planner_cache_key_for_stmt(
-            stmt,
+            &stmt_sql,
             visitor.has_security_policy,
             &mv_fingerprints,
             distributed,
@@ -170,7 +177,7 @@ impl Planner {
     /// single-node context of the task service, and a local plan leaves a cluster unused.
     fn planner_cache_key_for_stmt(
         &self,
-        stmt: &Statement,
+        stmt: &str,
         has_security_policy: bool,
         mv_fingerprints: &[String],
         distributed: bool,
