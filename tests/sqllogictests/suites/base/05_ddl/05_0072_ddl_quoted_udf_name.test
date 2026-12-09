@@ -1,0 +1,72 @@
+# The name of a UDF is the name its identifier resolves to, without a quote: "My_Udf" and
+# `My_Udf` name the same UDF, and a stored definition that calls it keeps calling it.
+statement ok
+create or replace database quoted_udf_name
+
+statement ok
+use quoted_udf_name
+
+statement ok
+drop function if exists "My_Udf"
+
+statement ok
+drop function if exists wrap_udf
+
+statement ok
+create function "My_Udf" as (x) -> x + 1
+
+statement error 2603
+create function `My_Udf` as (x) -> x + 100
+
+query II
+select "My_Udf"(1), `My_Udf`(1)
+----
+2 2
+
+# An unquoted identifier is folded to another name.
+statement error 1008
+select My_Udf(1)
+
+statement ok
+create view v as select "My_Udf"(1) as a
+
+query TT
+show create table v
+----
+v CREATE VIEW `quoted_udf_name`.`v` AS SELECT `My_Udf`(1) AS a
+
+query I
+select a from v
+----
+2
+
+statement ok
+create function wrap_udf as (x) -> "My_Udf"(x) * 10
+
+query I
+select wrap_udf(1)
+----
+20
+
+statement ok
+alter function `My_Udf` as (x) -> x + 2
+
+query I
+select a from v
+----
+3
+
+statement ok
+drop view v
+
+statement ok
+drop function wrap_udf
+
+statement ok
+drop function `My_Udf`
+
+statement error 1008
+select "My_Udf"(1)
+
+statement ok
+drop database quoted_udf_name

@@ -4299,7 +4299,7 @@ pub fn grant_source(i: Input) -> IResult<AccountMgrSource> {
         },
         |(_, _, _, udf)| AccountMgrSource::Privs {
             privileges: vec![UserPrivilegeType::Usage],
-            level: AccountMgrLevel::UDF(udf.to_string()),
+            level: AccountMgrLevel::UDF(udf.name),
         },
     );
 
@@ -4309,7 +4309,7 @@ pub fn grant_source(i: Input) -> IResult<AccountMgrSource> {
         },
         |(_, _, _, _, udf)| AccountMgrSource::Privs {
             privileges: vec![UserPrivilegeType::Usage],
-            level: AccountMgrLevel::UDF(udf.to_string()),
+            level: AccountMgrLevel::UDF(udf.name),
         },
     );
 
@@ -4676,7 +4676,7 @@ pub fn on_object_name(i: Input) -> IResult<GrantObjectName> {
     });
 
     let udf = map(rule! { UDF ~ #ident}, |(_, udf_name)| {
-        GrantObjectName::UDF(udf_name.to_string())
+        GrantObjectName::UDF(udf_name.name)
     });
 
     let warehouse = map(rule! { WAREHOUSE ~ #ident}, |(_, w)| {
@@ -4849,7 +4849,7 @@ pub fn grant_ownership_level(i: Input) -> IResult<AccountMgrLevel> {
         rule! { #object ~ #grant_ident },
         |(object, object_name)| match object {
             Object::Stage => AccountMgrLevel::Stage(object_name.to_string()),
-            Object::Udf => AccountMgrLevel::UDF(object_name.to_string()),
+            Object::Udf => AccountMgrLevel::UDF(object_name.name),
             Object::Warehouse => AccountMgrLevel::Warehouse(object_name.to_string()),
             Object::Connection => AccountMgrLevel::Connection(object_name.to_string()),
             Object::Sequence => AccountMgrLevel::Sequence(object_name.to_string()),

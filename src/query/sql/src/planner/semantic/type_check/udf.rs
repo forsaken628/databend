@@ -733,7 +733,7 @@ where A: super::TypeCheckAdapter
         has_window: bool,
         filter: Option<&Expr>,
     ) -> Result<Box<(ScalarExpr, DataType)>> {
-        let udf_name = normalize_identifier(name, self.name_resolution_ctx).to_string();
+        let udf_name = normalize_identifier(name, self.name_resolution_ctx).name;
         if self.adapter.forbid_udf() {
             return Err(self.unknown_function_error(span, &udf_name));
         }

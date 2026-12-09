@@ -31,6 +31,7 @@ use crate::ast::UserIdentity;
 use crate::ast::UserPrivilegeType;
 use crate::ast::format::impl_display_by_sql_format;
 use crate::ast::quote::QuotedIdent;
+use crate::ast::quote::ident_needs_quote_anywhere;
 use crate::ast::write_comma_separated_list;
 
 #[derive(Debug, Clone, PartialEq, Eq, Drive, DriveMut)]
@@ -192,7 +193,7 @@ impl SqlFormat for GrantObjectName {
                     write!(f, "TABLE {table_name}")
                 }
             }
-            GrantObjectName::UDF(udf) => write!(f, "UDF {udf}"),
+            GrantObjectName::UDF(udf) => write!(f, "UDF {}", UdfName(udf)),
             GrantObjectName::Stage(stage) => write!(f, "STAGE {stage}"),
             GrantObjectName::Warehouse(w) => write!(f, "WAREHOUSE {w}"),
             GrantObjectName::Connection(c) => write!(f, "CONNECTION {c}"),
@@ -307,7 +308,7 @@ impl SqlFormat for AccountMgrLevel {
                 }
                 write!(f, "{}", QuotedIdent(view_name, '"'))
             }
-            AccountMgrLevel::UDF(udf) => write!(f, " UDF {udf}"),
+            AccountMgrLevel::UDF(udf) => write!(f, " UDF {}", UdfName(udf)),
             AccountMgrLevel::Stage(stage) => write!(f, " STAGE {stage}"),
             AccountMgrLevel::Warehouse(w) => write!(f, " WAREHOUSE {w}"),
             AccountMgrLevel::Connection(c) => write!(f, " CONNECTION {c}"),
@@ -389,3 +390,16 @@ impl_display_by_sql_format!(
     AccountMgrLevel,
     UserOptionItem,
 );
+
+/// The name of a UDF, which is its name without a quote, written as one identifier.
+struct UdfName<'a>(&'a str);
+
+impl SqlFormat for UdfName<'_> {
+    fn fmt_sql(&self, f: &mut SqlWriter<'_>) -> FormatResult {
+        if ident_needs_quote_anywhere(self.0) {
+            write!(f, "{}", QuotedIdent(self.0, '`'))
+        } else {
+            write!(f, "{}", self.0)
+        }
+    }
+}

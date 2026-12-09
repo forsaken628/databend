@@ -149,7 +149,7 @@ impl Binder {
         udf_description: &Option<String>,
         udf_definition: &UDFDefinition,
     ) -> Result<UserDefinedFunction> {
-        let name = normalize_identifier(udf_name, &self.name_resolution_ctx).to_string();
+        let name = normalize_identifier(udf_name, &self.name_resolution_ctx).name;
         let description = udf_description.clone().unwrap_or_default();
         match udf_definition {
             UDFDefinition::LambdaUDF {
@@ -441,7 +441,7 @@ impl Binder {
         stmt: &AlterUDFStmt,
     ) -> Result<Plan> {
         let tenant = self.ctx.get_tenant();
-        let udf_name = normalize_identifier(&stmt.udf_name, &self.name_resolution_ctx).to_string();
+        let udf_name = normalize_identifier(&stmt.udf_name, &self.name_resolution_ctx).name;
         let existing_udf = match UserApiProvider::instance()
             .get_udf(&tenant, &udf_name)
             .await?
@@ -472,7 +472,7 @@ impl Binder {
         if_exists: bool,
         udf_name: &Identifier,
     ) -> Result<Plan> {
-        let name = normalize_identifier(udf_name, &self.name_resolution_ctx).to_string();
+        let name = normalize_identifier(udf_name, &self.name_resolution_ctx).name;
         Ok(Plan::DropUDF(Box::new(DropUDFPlan {
             if_exists,
             udf: name,
