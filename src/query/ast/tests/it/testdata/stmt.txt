@@ -25724,7 +25724,14 @@ Grant(
                 Usage,
             ],
             level: UDF(
-                "a",
+                Identifier {
+                    span: Some(
+                        17..18,
+                    ),
+                    name: "a",
+                    quote: None,
+                    ident_type: None,
+                },
             ),
         },
         principal: User(
@@ -25749,7 +25756,14 @@ Grant(
                 Usage,
             ],
             level: UDF(
-                "a",
+                Identifier {
+                    span: Some(
+                        19..20,
+                    ),
+                    name: "a",
+                    quote: None,
+                    ident_type: None,
+                },
             ),
         },
         principal: User(
@@ -25774,7 +25788,14 @@ Revoke(
                 Usage,
             ],
             level: UDF(
-                "a",
+                Identifier {
+                    span: Some(
+                        20..21,
+                    ),
+                    name: "a",
+                    quote: None,
+                    ident_type: None,
+                },
             ),
         },
         principal: User(
@@ -25799,7 +25820,14 @@ Revoke(
                 Usage,
             ],
             level: UDF(
-                "a",
+                Identifier {
+                    span: Some(
+                        18..19,
+                    ),
+                    name: "a",
+                    quote: None,
+                    ident_type: None,
+                },
             ),
         },
         principal: User(
@@ -34503,7 +34531,14 @@ Grant(
                 Ownership,
             ],
             level: UDF(
-                "f1",
+                Identifier {
+                    span: Some(
+                        23..25,
+                    ),
+                    name: "f1",
+                    quote: None,
+                    ident_type: None,
+                },
             ),
         },
         principal: Role(

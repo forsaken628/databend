@@ -581,3 +581,23 @@ fn test_qualifiers_and_table_aliases_read_back() {
     });
     assert!(rejected.is_empty(), "{rejected:?}");
 }
+
+/// A UDF in GRANT, REVOKE and SHOW GRANTS stays the identifier it was written as, so
+/// that it is resolved, and `IDENTIFIER($var)` replaced, as in a call. (The spaces are
+/// those the statements are displayed with.)
+#[test]
+fn test_grant_on_udf_keeps_the_identifier() {
+    for (sql, display) in [
+        (
+            "GRANT USAGE ON UDF IDENTIFIER($target) TO ROLE r",
+            "GRANT USAGE ON  UDF IDENTIFIER($target) TO ROLE 'r'",
+        ),
+        (
+            r#"REVOKE USAGE ON UDF "My_Udf" FROM ROLE r"#,
+            r#"REVOKE USAGE ON  UDF "My_Udf" FROM ROLE 'r'"#,
+        ),
+        ("SHOW GRANTS ON UDF My_Udf", "SHOW GRANTS ON UDF My_Udf "),
+    ] {
+        assert_eq!(parse_query(sql, Dialect::PostgreSQL).to_string(), display);
+    }
+}

@@ -57,6 +57,7 @@ use databend_common_pipeline::core::Pipeline;
 use databend_common_pipeline::core::ProcessorPtr;
 use databend_common_pipeline::sources::AsyncSource;
 use databend_common_pipeline::sources::AsyncSourcer;
+use databend_common_sql::NameResolutionContext;
 use databend_common_sql::validate_function_arg;
 use databend_common_users::BUILTIN_ROLE_ACCOUNT_ADMIN;
 use databend_common_users::Object;
@@ -349,6 +350,10 @@ async fn show_account_grants(
     let settings = ctx.get_settings();
     let expand_roles = settings.get_enable_expand_roles()?;
     let ident_quote = settings.get_sql_dialect()?.default_ident_quote();
+    // A UDF is named by the name its identifier resolves to, in GRANT as in a call. The
+    // statements are written so that they name the same UDF when run with these settings.
+    let name_resolution_ctx = NameResolutionContext::try_from(settings.as_ref())?;
+    let udf_ident = |udf_name: &str| name_resolution_ctx.resolved_identifier(None, udf_name);
     let current_user = ctx.get_current_user()?;
     let has_grant_priv = ctx
         .validate_privilege(&GrantObject::Global, UserPrivilegeType::Grant, false)
@@ -534,7 +539,12 @@ async fn show_account_grants(
                     object_name.push(udf_name.to_string());
                     object_id.push(None);
                     privileges.push(get_priv_str(grant_entry));
-                    grant_list.push(format!("{} TO {}", grant_entry, identity));
+                    grant_list.push(format!(
+                        "GRANT {} ON UDF {} TO {}",
+                        get_priv_str(grant_entry),
+                        udf_ident(udf_name),
+                        identity
+                    ));
                 }
                 GrantObject::Warehouse(id) => {
                     if let Some(sw) = warehouses
@@ -677,8 +687,11 @@ async fn show_account_grants(
                             object_name.push(name.to_string());
                             object_id.push(None);
                             privileges.push("OWNERSHIP".to_string());
-                            grant_list
-                                .push(format!("GRANT OWNERSHIP ON UDF {} TO {}", name, identity));
+                            grant_list.push(format!(
+                                "GRANT OWNERSHIP ON UDF {} TO {}",
+                                udf_ident(&name),
+                                identity
+                            ));
                         }
                         OwnershipObject::Warehouse { id } => {
                             if let Some(sw) = warehouses

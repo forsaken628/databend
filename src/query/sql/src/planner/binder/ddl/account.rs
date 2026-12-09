@@ -227,7 +227,7 @@ impl Binder {
                     .db_id;
                 Ok(GrantObject::DatabaseById(catalog_name, db_id))
             }
-            AccountMgrLevel::UDF(udf) => Ok(GrantObject::UDF(udf.clone())),
+            AccountMgrLevel::UDF(udf) => Ok(GrantObject::UDF(self.normalize_identifier(udf).name)),
             AccountMgrLevel::Stage(stage) => Ok(GrantObject::Stage(stage.clone())),
             AccountMgrLevel::Warehouse(w) => Ok(GrantObject::Warehouse(w.clone())),
             AccountMgrLevel::Connection(c) => Ok(GrantObject::Connection(c.clone())),
@@ -307,7 +307,9 @@ impl Binder {
                     GrantObject::Database(catalog_name.clone(), database_name),
                 ])
             }
-            AccountMgrLevel::UDF(udf) => Ok(vec![GrantObject::UDF(udf.clone())]),
+            AccountMgrLevel::UDF(udf) => {
+                Ok(vec![GrantObject::UDF(self.normalize_identifier(udf).name)])
+            }
             AccountMgrLevel::Stage(stage) => Ok(vec![GrantObject::Stage(stage.clone())]),
             AccountMgrLevel::Warehouse(w) => Ok(vec![GrantObject::Warehouse(w.clone())]),
             AccountMgrLevel::Connection(c) => Ok(vec![GrantObject::Connection(c.clone())]),
@@ -749,7 +751,7 @@ impl Binder {
             GrantObjectName::UDF(name) => {
                 format!(
                     "SELECT * FROM show_grants('udf', {})",
-                    QuotedString(name, '\'')
+                    QuotedString(self.normalize_identifier(name).name, '\'')
                 )
             }
             GrantObjectName::Stage(name) => {

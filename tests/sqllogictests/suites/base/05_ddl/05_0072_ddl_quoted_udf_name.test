@@ -56,6 +56,116 @@ select a from v
 ----
 3
 
+# GRANT, REVOKE and SHOW GRANTS name a UDF as a call does: unquoted My_Udf is my_udf.
+statement ok
+create function my_udf as (x) -> x + 100
+
+statement ok
+drop role if exists role_05_0072_unquoted
+
+statement ok
+drop role if exists role_05_0072_quoted
+
+statement ok
+drop role if exists role_05_0072_variable
+
+statement ok
+create role role_05_0072_unquoted
+
+statement ok
+create role role_05_0072_quoted
+
+statement ok
+create role role_05_0072_variable
+
+statement ok
+set variable target = 'My_Udf'
+
+statement ok
+grant usage on udf My_Udf to role role_05_0072_unquoted
+
+statement ok
+grant usage on udf "My_Udf" to role role_05_0072_quoted
+
+statement ok
+grant usage on udf identifier($target) to role role_05_0072_variable
+
+query III
+select My_Udf(1), "My_Udf"(1), identifier($target)(1)
+----
+101 3 101
+
+query TTTTTT rowsort
+show grants on udf My_Udf
+----
+OWNERSHIP my_udf NULL ROLE account_admin (empty)
+USAGE my_udf NULL ROLE role_05_0072_unquoted (empty)
+USAGE my_udf NULL ROLE role_05_0072_variable (empty)
+
+query TTTTTT rowsort
+show grants on udf "My_Udf"
+----
+OWNERSHIP My_Udf NULL ROLE account_admin (empty)
+USAGE My_Udf NULL ROLE role_05_0072_quoted (empty)
+
+# SHOW GRANTS writes statements that name the same UDF when they are run again.
+query T
+select grants from show_grants('role', 'role_05_0072_quoted') where object_name = 'My_Udf'
+----
+GRANT USAGE ON UDF `My_Udf` TO ROLE `role_05_0072_quoted`
+
+query T
+select grants from show_grants('role', 'role_05_0072_unquoted') where object_name = 'my_udf'
+----
+GRANT USAGE ON UDF my_udf TO ROLE `role_05_0072_unquoted`
+
+statement ok
+revoke usage on udf "My_Udf" from role role_05_0072_quoted
+
+statement ok
+GRANT USAGE ON UDF `My_Udf` TO ROLE `role_05_0072_quoted`
+
+query TTTTTT rowsort
+show grants on udf "My_Udf"
+----
+OWNERSHIP My_Udf NULL ROLE account_admin (empty)
+USAGE My_Udf NULL ROLE role_05_0072_quoted (empty)
+
+statement ok
+grant ownership on udf "My_Udf" to role role_05_0072_quoted
+
+query T
+select grants from show_grants('role', 'role_05_0072_quoted') where privileges = 'OWNERSHIP'
+----
+GRANT OWNERSHIP ON UDF `My_Udf` TO ROLE `role_05_0072_quoted`
+
+statement ok
+grant ownership on udf "My_Udf" to role account_admin
+
+statement ok
+revoke usage on udf identifier($target) from role role_05_0072_variable
+
+query TTTTTT rowsort
+show grants on udf my_udf
+----
+OWNERSHIP my_udf NULL ROLE account_admin (empty)
+USAGE my_udf NULL ROLE role_05_0072_unquoted (empty)
+
+statement ok
+unset variable target
+
+statement ok
+drop role role_05_0072_unquoted
+
+statement ok
+drop role role_05_0072_quoted
+
+statement ok
+drop role role_05_0072_variable
+
+statement ok
+drop function my_udf
+
 statement ok
 drop view v
 
