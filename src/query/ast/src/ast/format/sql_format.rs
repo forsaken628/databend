@@ -94,8 +94,10 @@ pub enum IdentifierFormat {
     /// written verbatim and must be a plain name, and `IDENTIFIER($var)` /
     /// `IDENTIFIER(:hole)` must have been resolved: writing fails otherwise.
     ///
-    /// Whether a plain name is a reserved keyword depends on where it is, so it is not
-    /// checked: the parser accepts every unquoted name it produced at its position.
+    /// Whether a plain name is a keyword that is not read as an identifier depends on
+    /// where it is, so it is not checked: the parser accepts every unquoted name it read
+    /// at its position. Code that puts a name it did not read into an AST quotes it
+    /// where needed, see `ident_needs_quote_anywhere`.
     RoundTrip,
 }
 

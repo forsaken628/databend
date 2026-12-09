@@ -342,8 +342,14 @@ impl Binder {
         let catalog = self.ctx.get_current_catalog();
         let create_table_stmt = CreateTableStmt {
             create_option: CreateOption::Create,
-            catalog: Some(Identifier::resolved(Span::None, &catalog)),
-            database: Some(Identifier::resolved(Span::None, &database)),
+            catalog: Some(
+                self.name_resolution_ctx
+                    .resolved_identifier(Span::None, &catalog),
+            ),
+            database: Some(
+                self.name_resolution_ctx
+                    .resolved_identifier(Span::None, &database),
+            ),
             table: table_identifier,
             source,
             engine: Some(engine),
@@ -417,10 +423,16 @@ impl VisitorMut for TableNameReplacer {
                         keep_database_name: false,
                     });
                 }
-                table.table = Identifier::resolved(table.table.span, new_name);
+                table.table.name.clone_from(new_name);
                 // Temporary CTE tables live in the session namespace, not in the view.
-                table.catalog = Some(Identifier::resolved(*span, &self.catalog));
-                table.database = Some(Identifier::resolved(*span, &self.database));
+                table.catalog = Some(
+                    self.name_resolution_ctx
+                        .resolved_identifier(*span, &self.catalog),
+                );
+                table.database = Some(
+                    self.name_resolution_ctx
+                        .resolved_identifier(*span, &self.database),
+                );
             }
         }
         Ok(VisitControl::Continue)
@@ -435,7 +447,9 @@ impl VisitorMut for TableNameReplacer {
         {
             // The table reference now names the session temporary table, so a
             // database-qualified column must follow it there.
-            *database = Identifier::resolved(database.span, &self.database);
+            *database = self
+                .name_resolution_ctx
+                .resolved_identifier(database.span, &self.database);
         }
         Ok(VisitControl::Continue)
     }
@@ -463,7 +477,7 @@ impl TableNameReplacer {
         let Some(new_name) = self.new_name.get(&name) else {
             return false;
         };
-        *identifier = Identifier::resolved(identifier.span, new_name);
+        identifier.name.clone_from(new_name);
         true
     }
 }

@@ -54,12 +54,14 @@ pub fn ident_needs_quote(ident: &str) -> bool {
     false
 }
 
-/// Whether `name` must be quoted to be read back as this one identifier wherever an
-/// identifier can be: it is not a plain name, or it is a keyword that is reserved as an
-/// identifier at some position.
+/// Whether `name` must be quoted to be read back as this one identifier: it is not a
+/// plain name, or it is a keyword that is not read as an identifier at some position
+/// (see `is_reserved_keyword`).
 ///
-/// A name that the code puts into an AST, rather than one the parser read, is quoted
-/// by this rule.
+/// For database and table qualifiers and for column references at the start of an
+/// expression, this holds exactly for the names that do not read back unquoted, in every
+/// dialect. Other positions can read some other keywords as something else, depending on
+/// the tokens after them, such as `interval + 1`.
 pub fn ident_needs_quote_anywhere(name: &str) -> bool {
     name == "~" || ident_needs_quote(name) || is_reserved_keyword(name)
 }

@@ -14,14 +14,15 @@
 
 use std::sync::Arc;
 
+use databend_common_ast::Span;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Identifier;
-use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::MapAccessor;
 use databend_common_ast::ast::quote::ident_needs_quote;
 use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
 use databend_common_ast::ast::quote::resolved_name_quote;
+use databend_common_ast::parser::token::is_reserved_keyword;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::ErrorCode;
 use databend_common_exception::Result;
@@ -79,6 +80,33 @@ impl NameResolutionContext {
                 ident_type: ident.ident_type,
             }
         }
+    }
+
+    /// An identifier that resolves to `name` in this context, written as SQL text and
+    /// parsed back with the same settings: unquoted where that resolves to `name`, which
+    /// keeps the identifier code wrote before for every name it was right for, and quoted
+    /// otherwise.
+    ///
+    /// This is the inverse of [`Self::normalize_identifier`] for the same settings. The
+    /// names of databases, tables and columns are stored in meta as identifiers resolved
+    /// by that rule with the settings of the session that creates them, and SQL text
+    /// that names them is resolved by it again. This core rule assumes that the settings
+    /// do not change between writing and reading; reading with other settings is known
+    /// to resolve names differently. Code that writes a resolved name as SQL text keeps
+    /// to the same assumption, so that the text names what the name does under the
+    /// settings it was written with.
+    ///
+    /// No identifier resolves to a name with an uppercase letter when neither unquoted
+    /// nor quoted identifiers are case sensitive. Such a name is quoted only when it does
+    /// not read back unquoted as one identifier.
+    pub fn resolved_identifier(&self, span: Span, name: impl Into<String>) -> Identifier {
+        let name = name.into();
+        let quote = (ident_needs_quote_anywhere(&name)
+            || (!self.unquoted_ident_case_sensitive
+                && self.quoted_ident_case_sensitive
+                && name != name.to_lowercase()))
+        .then_some('`');
+        Identifier::from_name_with_quoted(span, name, quote)
     }
 
     pub fn not_found_suggest(&self, ident: &Identifier) -> Option<NameResolutionSuggest> {
@@ -207,15 +235,7 @@ impl<'a> VariableNormalizer<'a> {
 
             let scalar = self.table_ctx.get_variable(&normalized_ident.name);
             if let Some(Scalar::String(s)) = scalar {
-                normalized_ident.name = s;
-                normalized_ident.ident_type = IdentifierType::None;
-                // The value is a name, not SQL text. It has been resolved like an unquoted
-                // identifier, so a value that only reads back as this one identifier when
-                // quoted is folded like that here, then quoted.
-                if ident_needs_quote_anywhere(&normalized_ident.name) {
-                    normalized_ident = self.ctx.normalize_identifier(&normalized_ident);
-                    normalized_ident.quote = Some('`');
-                }
+                normalized_ident = variable_value_identifier(self.ctx, ident.span, s);
             } else {
                 self.error = Some(ErrorCode::SemanticError(format!(
                     "invalid variable identifier {} in session",
@@ -229,6 +249,36 @@ impl<'a> VariableNormalizer<'a> {
                 ident.name, ident.name,
             )));
         }
+    }
+}
+
+/// The identifier for `value`, the value of the variable of `IDENTIFIER($variable)`.
+///
+/// The value is a name, not SQL text, and is an unquoted identifier for it, resolved like
+/// one. Written as SQL text, a value that is not a plain name cannot be written (see
+/// `IdentifierFormat::RoundTrip`), but a plain name that is a reserved keyword would be
+/// written as that keyword. Such a value is replaced by the quoted identifier for the
+/// name it resolves to, which resolves to that name too and reads back as this one
+/// identifier. As for [`NameResolutionContext::resolved_identifier`], this holds for the
+/// settings the value is resolved with; it is only done where it does.
+pub fn variable_value_identifier(
+    ctx: &NameResolutionContext,
+    span: Span,
+    value: String,
+) -> Identifier {
+    let unquoted = Identifier::unquoted(span, value);
+    if !is_reserved_keyword(&unquoted.name) {
+        return unquoted;
+    }
+    let mut quoted = ctx.normalize_identifier(&unquoted);
+    quoted.quote = Some('`');
+    // The quoted identifier must resolve as the unquoted one does in this context. It
+    // does not for a name with an uppercase letter when unquoted identifiers are case
+    // sensitive and quoted ones are not; that name stays as it is.
+    if ctx.normalize_identifier(&quoted).name == quoted.name {
+        quoted
+    } else {
+        unquoted
     }
 }
 

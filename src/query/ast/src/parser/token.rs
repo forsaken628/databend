@@ -2042,16 +2042,36 @@ impl TokenKind {
             _ => self.is_reserved_ident(after_as),
         }
     }
+
+    /// Whether the keyword is not reserved as an identifier, but is not read as a column
+    /// reference at the start of an expression or of a select list: it is read as an
+    /// operator, as a function without parentheses or as `TOP`.
+    fn is_reserved_in_expr(&self) -> bool {
+        matches!(
+            self,
+            TokenKind::CURRENT_DATE
+                | TokenKind::CURRENT_TIME
+                | TokenKind::DIV
+                | TokenKind::ILIKE
+                | TokenKind::REGEXP
+                | TokenKind::RLIKE
+                | TokenKind::XOR
+                | TokenKind::TOP
+        )
+    }
 }
 
-/// Whether `name`, written unquoted, is lexed as one keyword that is reserved as an
-/// identifier at some position.
+/// Whether `name`, written unquoted, is lexed as one keyword that is not read as an
+/// identifier at some position: it is reserved as an identifier, or it is not read as a
+/// column reference in an expression.
 pub fn is_reserved_keyword(name: &str) -> bool {
     let mut lexer = TokenKind::lexer(name);
     let Some(kind) = lexer.next() else {
         return false;
     };
-    lexer.span() == (0..name.len()) && kind.is_keyword() && kind.is_reserved_ident(false)
+    lexer.span() == (0..name.len())
+        && kind.is_keyword()
+        && (kind.is_reserved_ident(false) || kind.is_reserved_in_expr())
 }
 
 pub fn all_reserved_keywords() -> impl Iterator<Item = String> {
@@ -2069,7 +2089,7 @@ mod tests {
     fn test_is_reserved_keyword() {
         use super::is_reserved_keyword;
 
-        for name in ["from", "SELECT", "Row", "identifier"] {
+        for name in ["from", "SELECT", "Row", "identifier", "div", "Current_Date"] {
             assert!(is_reserved_keyword(name), "{name}");
         }
         // `default` and `date_add` are only reserved as function names.

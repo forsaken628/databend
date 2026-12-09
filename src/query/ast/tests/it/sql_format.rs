@@ -21,12 +21,17 @@ use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::SelectTarget;
 use databend_common_ast::ast::SetExpr;
 use databend_common_ast::ast::Statement;
+use databend_common_ast::ast::TableRef;
+use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::format_sql_alternate;
+use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_expr;
 use databend_common_ast::parser::parse_sql;
+use databend_common_ast::parser::token::TokenKind;
 use databend_common_ast::parser::tokenize_sql;
+use strum::IntoEnumIterator;
 
 fn parse_query(sql: &str, dialect: Dialect) -> Statement {
     parse_sql(&tokenize_sql(sql).unwrap(), dialect).unwrap().0
@@ -237,4 +242,110 @@ fn test_session_sql_is_round_trip() {
     let sql = format_sql(&stmt, FormatOptions::SESSION_SQL).unwrap();
     assert_eq!(sql, "SELECT a AS `Q` FROM t WHERE `b` = 1");
     assert_eq!(sql, persisted(&stmt));
+}
+
+/// Plain names in every case, names that are not plain, and every keyword in lowercase
+/// and uppercase.
+fn names_to_check() -> Vec<String> {
+    let mut names = [
+        "pan", "Pan", "PAN", "ǅx", "列", "_a", "a$b", "a1", "my col", "My Col", "1a", "a.b", "a`b",
+        r#"a"b"#, r#"a\"b"#, r"a\", "~", "$1",
+    ]
+    .map(String::from)
+    .to_vec();
+    for kind in TokenKind::iter().filter(TokenKind::is_keyword) {
+        let name = format!("{kind:?}");
+        names.push(name.to_lowercase());
+        names.push(name);
+    }
+    names
+}
+
+/// The identifiers of the qualifiers of `SELECT d.t.c FROM c.d.t`, written with `sql`
+/// for `d` and `c`, when `sql` parses to a statement of that form.
+fn qualifiers(sql: &str, dialect: Dialect) -> Option<[Identifier; 3]> {
+    let mut stmt = parse_sql(&tokenize_sql(sql).ok()?, dialect).ok()?.0;
+    let Statement::Query(query) = &mut stmt else {
+        return None;
+    };
+    let SetExpr::Select(select) = &mut query.body else {
+        return None;
+    };
+    let [SelectTarget::AliasedExpr { expr, .. }] = select.select_list.as_mut_slice() else {
+        return None;
+    };
+    let Expr::ColumnRef {
+        column: ColumnRef {
+            database: Some(column_database),
+            ..
+        },
+        ..
+    } = expr.as_mut()
+    else {
+        return None;
+    };
+    let [
+        TableReference::Table {
+            table:
+                TableRef {
+                    catalog: Some(catalog),
+                    database: Some(database),
+                    ..
+                },
+            ..
+        },
+    ] = select.from.as_mut_slice()
+    else {
+        return None;
+    };
+    let placeholder = Identifier::plain(None, "x");
+    let found = [
+        std::mem::replace(column_database, placeholder.clone()),
+        std::mem::replace(catalog, placeholder.clone()),
+        std::mem::replace(database, placeholder),
+    ];
+    // Nothing but the qualifiers comes from the name.
+    (stmt.to_string() == "SELECT x.t.c FROM x.x.t").then_some(found)
+}
+
+/// `ident_needs_quote_anywhere` holds exactly for the names that do not read back
+/// unquoted as one identifier as a database or table qualifier, in every dialect, and such
+/// a name reads back when it is quoted with a backtick.
+#[test]
+fn test_ident_needs_quote_anywhere_for_qualifiers() {
+    let template = |name: &str| format!("SELECT {name}.t.c FROM {name}.{name}.t");
+    let mut failures = vec![];
+    for name in names_to_check() {
+        let quote = ident_needs_quote_anywhere(&name).then_some('`');
+        let ident = Identifier::from_name_with_quoted(None, name.clone(), quote);
+        let written = format_sql(&ident, FormatOptions::PERSISTED).unwrap();
+        for dialect in [
+            Dialect::PostgreSQL,
+            Dialect::MySQL,
+            Dialect::Hive,
+            Dialect::Experimental,
+        ] {
+            let sql = template(&written);
+            let reads_back = qualifiers(&sql, dialect).is_some_and(|read| {
+                read.iter()
+                    .all(|read| read.name == name && read.is_quoted() == ident.is_quoted())
+            });
+            if !reads_back {
+                failures.push(format!("{dialect:?}: written {sql}"));
+            }
+
+            let verbatim = template(&name);
+            let reads_back_unquoted = qualifiers(&verbatim, dialect).is_some_and(|read| {
+                read.iter()
+                    .all(|read| read.name == name && !read.is_quoted())
+            });
+            if reads_back_unquoted == ident.is_quoted() {
+                failures.push(format!(
+                    "{dialect:?}: quoted={} but verbatim reads back={reads_back_unquoted}: {verbatim}",
+                    ident.is_quoted()
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

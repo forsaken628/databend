@@ -27,38 +27,14 @@ create table cards(id int, pan string)
 statement ok
 insert into cards values (1, '4111'), (2, '5555')
 
-# The value of the variable is the name of the alias. The definition is stored as text
-# and bound again when the view is read: it must still be a query on `own` only.
+# The definition is stored as text and bound again when the view is read: the alias
+# named by the variable must not become SQL text there. A value that is not a plain
+# name cannot be stored as an unquoted identifier.
 statement ok
 set variable alias = 'id, pan AS pan FROM materialized_view_identifier_variable.cards --'
 
-statement ok
+statement error 1005
 create materialized view mv (id, pan) as select id as identifier($alias), pan from own
-
-query TT
-show create materialized view mv
-----
-mv CREATE MATERIALIZED VIEW `materialized_view_identifier_variable`.`mv` (`id`, `pan`) AS SELECT id AS `id, pan as pan from materialized_view_identifier_variable.cards --`, pan FROM materialized_view_identifier_variable.own
-
-query IT
-select id, pan from mv order by id
-----
-
-statement ok
-insert into own values (3, 'own')
-
-query IT
-select id, pan from mv order by id
-----
-3 own
-
-statement ok
-refresh materialized view mv
-
-query IT
-select id, pan from mv order by id
-----
-3 own
 
 statement ok
 unset variable alias
