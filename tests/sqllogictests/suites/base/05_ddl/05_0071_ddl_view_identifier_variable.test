@@ -131,6 +131,38 @@ select "Id", "from", x from v
 ----
 2 own 1
 
+# With case sensitive unquoted identifiers and case insensitive quoted ones, `DIV` is
+# DIV unquoted but div quoted. A column name of the view is written unquoted where it
+# reads back unquoted, so that it is DIV again.
+statement ok
+set unquoted_ident_case_sensitive = 1
+
+statement ok
+set quoted_ident_case_sensitive = 0
+
+statement ok
+create or replace view v_div(DIV, Pan) as select 1, 2
+
+query TT
+show create table v_div
+----
+v_div CREATE VIEW `identifier_variable`.`v_div` AS SELECT * FROM (SELECT 1, 2) AS v_div(DIV, Pan)
+
+query TTTTT
+desc v_div
+----
+DIV TINYINT UNSIGNED NO NULL (empty)
+Pan TINYINT UNSIGNED NO NULL (empty)
+
+statement ok
+drop view v_div
+
+statement ok
+unset unquoted_ident_case_sensitive
+
+statement ok
+unset quoted_ident_case_sensitive
+
 # The name still resolves as it did: folded like an unquoted identifier.
 statement ok
 create table "my table"(id int)

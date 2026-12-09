@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use databend_common_ast::ast::quote::NamePosition;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_base::base::GlobalInstance;
 use databend_common_catalog::cache_policy::CachePolicy;
@@ -353,7 +354,9 @@ async fn show_account_grants(
     // A UDF is named by the name its identifier resolves to, in GRANT as in a call. The
     // statements are written so that they name the same UDF when run with these settings.
     let name_resolution_ctx = NameResolutionContext::try_from(settings.as_ref())?;
-    let udf_ident = |udf_name: &str| name_resolution_ctx.resolved_identifier(None, udf_name);
+    let udf_ident = |udf_name: &str| {
+        name_resolution_ctx.resolved_identifier(None, udf_name, NamePosition::Ident)
+    };
     let current_user = ctx.get_current_user()?;
     let has_grant_priv = ctx
         .validate_privilege(&GrantObject::Global, UserPrivilegeType::Grant, false)
@@ -542,7 +545,7 @@ async fn show_account_grants(
                     grant_list.push(format!(
                         "GRANT {} ON UDF {} TO {}",
                         get_priv_str(grant_entry),
-                        udf_ident(udf_name),
+                        udf_ident(udf_name)?,
                         identity
                     ));
                 }
@@ -689,7 +692,7 @@ async fn show_account_grants(
                             privileges.push("OWNERSHIP".to_string());
                             grant_list.push(format!(
                                 "GRANT OWNERSHIP ON UDF {} TO {}",
-                                udf_ident(&name),
+                                udf_ident(&name)?,
                                 identity
                             ));
                         }

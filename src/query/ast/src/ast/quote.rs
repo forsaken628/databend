@@ -23,6 +23,7 @@ use crate::parser::token::is_ident_start;
 use crate::parser::token::is_ident_token;
 use crate::parser::token::is_one_word;
 use crate::parser::token::is_reserved_keyword;
+use crate::parser::token::lexed_keyword;
 
 // An identifier does not need quoting if it matches the rules defined by
 // is_ident_start / is_ident_continue (ASCII letters, underscore, digits, `$`,
@@ -71,6 +72,42 @@ pub fn ident_needs_quote(ident: &str) -> bool {
 /// identifier token, see `resolved_name_quote`.
 pub fn ident_needs_quote_anywhere(name: &str) -> bool {
     name == "~" || ident_needs_quote(name) || is_reserved_keyword(name)
+}
+
+/// A position of an identifier in SQL text, as far as whether a name there must be
+/// quoted to read back as that one identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamePosition {
+    /// A part of a table reference, `[catalog.][database.]table`, a column name of a
+    /// table alias, or the UDF of GRANT: read by the `ident` rule.
+    Ident,
+    /// A table alias after `AS`: read by the `ident_after_as` rule.
+    AfterAs,
+    /// The database or table qualifying a column reference, at the start of an
+    /// expression.
+    ColumnQualifier,
+}
+
+/// Whether `name` must be quoted at `position` to read back as this one identifier: it
+/// is not a plain name, or it is a keyword not read as an identifier there.
+///
+/// Quoting a name can change what it resolves to, so a name is only quoted where it
+/// must be. Where it does not have to be, the name the code writes unquoted resolves as
+/// one the user writes unquoted there.
+pub fn ident_needs_quote_at(name: &str, position: NamePosition) -> bool {
+    if name == "~" || ident_needs_quote(name) {
+        return true;
+    }
+    let Some(keyword) = lexed_keyword(name) else {
+        return false;
+    };
+    match position {
+        NamePosition::Ident => keyword.is_reserved_ident(false),
+        NamePosition::AfterAs => keyword.is_reserved_ident(true),
+        NamePosition::ColumnQualifier => {
+            keyword.is_reserved_ident(false) || keyword.is_reserved_in_expr()
+        }
+    }
 }
 
 /// The quote of an identifier for `name`, a name that is already resolved, so that it

@@ -2046,7 +2046,7 @@ impl TokenKind {
     /// Whether the keyword is not reserved as an identifier, but is not read as a column
     /// reference at the start of an expression or of a select list: it is read as an
     /// operator, as a function without parentheses or as `TOP`.
-    fn is_reserved_in_expr(&self) -> bool {
+    pub(crate) fn is_reserved_in_expr(&self) -> bool {
         matches!(
             self,
             TokenKind::CURRENT_DATE
@@ -2084,6 +2084,13 @@ pub fn is_one_word(name: &str) -> bool {
 pub fn is_ident_token(name: &str) -> bool {
     let mut lexer = TokenKind::lexer(name);
     lexer.next() == Some(TokenKind::Ident) && lexer.span() == (0..name.len())
+}
+
+/// The keyword that `name`, written unquoted, is lexed as, if it is one keyword token.
+pub(crate) fn lexed_keyword(name: &str) -> Option<TokenKind> {
+    let mut lexer = TokenKind::lexer(name);
+    let kind = lexer.next()?;
+    (lexer.span() == (0..name.len()) && kind.is_keyword()).then_some(kind)
 }
 
 /// Whether `name`, written unquoted, is lexed as one keyword that is not read as an

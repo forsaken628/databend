@@ -30,6 +30,7 @@ use databend_common_ast::ast::Statement;
 use databend_common_ast::ast::TableAlias;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::format_sql;
+use databend_common_ast::ast::quote::NamePosition;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_ast::visit::WalkMut;
@@ -95,12 +96,21 @@ impl Binder {
         } else {
             let definition = view_definition_with_columns(
                 &query,
-                self.name_resolution_ctx
-                    .resolved_identifier(view.span, &view_name),
+                self.name_resolution_ctx.resolved_identifier(
+                    view.span,
+                    &view_name,
+                    NamePosition::AfterAs,
+                )?,
                 column_names
                     .iter()
-                    .map(|name| self.name_resolution_ctx.resolved_identifier(None, name))
-                    .collect(),
+                    .map(|name| {
+                        self.name_resolution_ctx.resolved_identifier(
+                            None,
+                            name,
+                            NamePosition::Ident,
+                        )
+                    })
+                    .collect::<Result<_>>()?,
             );
             format_sql(&definition, FormatOptions::PERSISTED)?
         };

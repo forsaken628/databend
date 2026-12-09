@@ -20,8 +20,10 @@ use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::MapAccessor;
+use databend_common_ast::ast::quote::NamePosition;
+use databend_common_ast::ast::quote::QuotedString;
 use databend_common_ast::ast::quote::ident_needs_quote;
-use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
+use databend_common_ast::ast::quote::ident_needs_quote_at;
 use databend_common_ast::ast::quote::resolved_name_quote;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::ErrorCode;
@@ -82,10 +84,8 @@ impl NameResolutionContext {
         }
     }
 
-    /// An identifier that resolves to `name` in this context, written as SQL text and
-    /// parsed back with the same settings: unquoted where that resolves to `name`, which
-    /// keeps the identifier code wrote before for every name it was right for, and quoted
-    /// otherwise.
+    /// An identifier for `name` at `position` that resolves to `name` in this context,
+    /// written as SQL text and parsed back with the same settings.
     ///
     /// This is the inverse of [`Self::normalize_identifier`] for the same settings. The
     /// names of databases, tables and columns are stored in meta as identifiers resolved
@@ -96,17 +96,34 @@ impl NameResolutionContext {
     /// to the same assumption, so that the text names what the name does under the
     /// settings it was written with.
     ///
-    /// No identifier resolves to a name with an uppercase letter when neither unquoted
-    /// nor quoted identifiers are case sensitive. Such a name is quoted only when it does
-    /// not read back unquoted as one identifier.
-    pub fn resolved_identifier(&self, span: Span, name: impl Into<String>) -> Identifier {
+    /// The name is unquoted where it reads back unquoted at `position` and that resolves
+    /// to it, as code wrote it before, and quoted with a backtick where that resolves to
+    /// it. Quoting a name the position does not need quoted can change what it resolves
+    /// to: with case sensitive unquoted identifiers and case insensitive quoted ones,
+    /// `DIV` is `DIV` but `` `DIV` `` is `div`. When neither resolves to `name`, no
+    /// identifier names it, which is an error.
+    pub fn resolved_identifier(
+        &self,
+        span: Span,
+        name: impl Into<String>,
+        position: NamePosition,
+    ) -> Result<Identifier> {
         let name = name.into();
-        let quote = (ident_needs_quote_anywhere(&name)
-            || (!self.unquoted_ident_case_sensitive
-                && self.quoted_ident_case_sensitive
-                && name != name.to_lowercase()))
-        .then_some('`');
-        Identifier::from_name_with_quoted(span, name, quote)
+        let lowercase = name == name.to_lowercase();
+        let quote = if !ident_needs_quote_at(&name, position)
+            && (self.unquoted_ident_case_sensitive || lowercase)
+        {
+            None
+        } else if self.quoted_ident_case_sensitive || lowercase {
+            Some('`')
+        } else {
+            return Err(ErrorCode::SemanticError(format!(
+                "no identifier names {} with the identifier case settings of this session",
+                QuotedString(&name, '\'')
+            ))
+            .set_span(span));
+        };
+        Ok(Identifier::from_name_with_quoted(span, name, quote))
     }
 
     pub fn not_found_suggest(&self, ident: &Identifier) -> Option<NameResolutionSuggest> {

@@ -24,6 +24,7 @@ use databend_common_ast::ast::SetExpr;
 use databend_common_ast::ast::Statement;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::format_sql;
+use databend_common_ast::ast::quote::NamePosition;
 use databend_common_ast::ast::quote::display_ident;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_sql;
@@ -262,68 +263,87 @@ const NAMES: [&str; 18] = [
     "Database",
 ];
 
-/// The databases of `SELECT <database>.t.c FROM <database>.t`, written with `database`,
-/// when it parses to a statement of that form.
-fn databases_of(database: &str, dialect: Dialect) -> Option<[Identifier; 2]> {
-    let sql = format!("SELECT {database}.t.c FROM {database}.t");
-    let (Statement::Query(query), _) = parse_sql(&tokenize_sql(&sql).ok()?, dialect).ok()? else {
-        return None;
-    };
-    let SetExpr::Select(select) = &query.body else {
-        return None;
-    };
-    let [SelectTarget::AliasedExpr { expr, alias: None }] = select.select_list.as_slice() else {
-        return None;
-    };
-    let Expr::ColumnRef {
-        column:
-            ColumnRef {
-                database: Some(column_database),
-                table: Some(column_table),
-                column: ColumnID::Name(column),
-            },
-        ..
-    } = expr.as_ref()
-    else {
-        return None;
-    };
-    let [TableReference::Table { table, .. }] = select.from.as_slice() else {
-        return None;
-    };
-    (column_table.name == "t" && column.name == "c" && table.table.name == "t")
-        .then(|| Some([column_database.clone(), table.database.clone()?]))?
+#[derive(derive_visitor::Visitor)]
+#[visitor(Identifier(enter))]
+struct IdentifierCollector(Vec<Identifier>);
+
+impl IdentifierCollector {
+    fn enter_identifier(&mut self, ident: &Identifier) {
+        self.0.push(ident.clone());
+    }
+}
+
+/// The names that the identifiers of `sql` resolve to in `context`, in order.
+fn resolved_names(
+    sql: &str,
+    dialect: Dialect,
+    context: &NameResolutionContext,
+) -> Option<Vec<String>> {
+    use derive_visitor::Drive;
+
+    let (stmt, _) = parse_sql(&tokenize_sql(sql).ok()?, dialect).ok()?;
+    let mut collector = IdentifierCollector(vec![]);
+    stmt.drive(&mut collector);
+    Some(
+        collector
+            .0
+            .iter()
+            .map(|ident| context.normalize_identifier(ident).name)
+            .collect(),
+    )
 }
 
 /// Written as SQL text and parsed back with the same settings, the identifier that a
-/// context builds for a resolved name resolves to that name whenever an identifier for
-/// the name can, and it is unquoted whenever the unquoted name resolves to it.
+/// context builds for a resolved name at a position resolves to that name, whenever an
+/// identifier for the name there can; otherwise it is an error.
 #[test]
 fn test_resolved_identifier_resolves_back_with_the_same_settings() -> Result<()> {
+    let positions = [
+        (
+            NamePosition::Ident,
+            &[
+                "SELECT a FROM zzph.t",
+                "SELECT a FROM zzph.zzph.t",
+                "SELECT * FROM (SELECT 1) AS v(zzph)",
+            ][..],
+        ),
+        (
+            NamePosition::AfterAs,
+            &["SELECT * FROM (SELECT 1) AS zzph(a)"][..],
+        ),
+        (
+            NamePosition::ColumnQualifier,
+            &["SELECT zzph.t.c FROM t", "SELECT 1, zzph.c FROM t"][..],
+        ),
+    ];
     for context in contexts() {
-        for name in NAMES {
-            let ident = context.resolved_identifier(None, name);
-            let written = format_sql(&ident, FormatOptions::PERSISTED)?;
-            for dialect in [Dialect::PostgreSQL, Dialect::MySQL] {
-                let resolves = |databases: Option<[Identifier; 2]>| {
-                    databases.is_some_and(|databases| {
-                        databases
-                            .iter()
-                            .all(|database| context.normalize_identifier(database).name == name)
+        for name in NAMES.iter().chain(&["Top", "Row", "Div"]) {
+            for (position, templates) in positions {
+                // Whether `written` for the name resolves to the name in every template.
+                let resolves = |written: &str| {
+                    templates.iter().all(|template| {
+                        let expected = resolved_names(template, Dialect::PostgreSQL, &context)
+                            .unwrap()
+                            .into_iter()
+                            .map(|n| if n == "zzph" { name.to_string() } else { n })
+                            .collect::<Vec<_>>();
+                        let sql = template.replace("zzph", written);
+                        [Dialect::PostgreSQL, Dialect::MySQL]
+                            .into_iter()
+                            .all(|dialect| {
+                                resolved_names(&sql, dialect, &context).as_ref() == Some(&expected)
+                            })
                     })
                 };
-                let verbatim_resolves = resolves(databases_of(name, dialect));
-                let quoted_resolves = resolves(databases_of(
-                    &format!("`{}`", name.replace('`', "``")),
-                    dialect,
-                ));
-                let case = format!("{name:?} {dialect:?} {context:?}: {written}");
-                assert_eq!(
-                    resolves(databases_of(&written, dialect)),
-                    verbatim_resolves || quoted_resolves,
-                    "{case}"
-                );
-                if verbatim_resolves {
-                    assert!(!ident.is_quoted(), "{case}");
+                let some_resolves =
+                    resolves(name) || resolves(&format!("`{}`", name.replace('`', "``")));
+                let case = format!("{name:?} {position:?} {context:?}");
+                match context.resolved_identifier(None, *name, position) {
+                    Ok(ident) => {
+                        let written = format_sql(&ident, FormatOptions::PERSISTED)?;
+                        assert!(resolves(&written), "{case}: {written}");
+                    }
+                    Err(error) => assert!(!some_resolves, "{case}: {error}"),
                 }
             }
         }

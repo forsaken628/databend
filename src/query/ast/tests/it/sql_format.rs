@@ -25,7 +25,9 @@ use databend_common_ast::ast::TableRef;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::format_sql_alternate;
+use databend_common_ast::ast::quote::NamePosition;
 use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
+use databend_common_ast::ast::quote::ident_needs_quote_at;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_expr;
 use databend_common_ast::parser::parse_sql;
@@ -600,4 +602,89 @@ fn test_grant_on_udf_keeps_the_identifier() {
     ] {
         assert_eq!(parse_query(sql, Dialect::PostgreSQL).to_string(), display);
     }
+}
+
+/// Whether the statement `template` with `ident` for `zzph` is written as persisted SQL
+/// text that reads back, in every dialect, as the statement it was written from.
+fn reads_back_at(template: &str, ident: &Identifier) -> bool {
+    use derive_visitor::DriveMut;
+
+    let mut stmt = parse_query(template, Dialect::PostgreSQL);
+    stmt.drive_mut(&mut PlaceholderReplacer {
+        with: &|| ident.clone(),
+    });
+    let Ok(sql) = format_sql(&stmt, FormatOptions::PERSISTED) else {
+        return false;
+    };
+    [Dialect::PostgreSQL, Dialect::MySQL]
+        .into_iter()
+        .all(|dialect| {
+            tokenize_sql(&sql)
+                .ok()
+                .and_then(|tokens| parse_sql(&tokens, dialect).ok())
+                .is_some_and(|(read, _)| read.to_string() == stmt.to_string())
+        })
+}
+
+/// `ident_needs_quote_at` holds for the names that do not read back unquoted as one
+/// identifier at the position, and such a name reads back quoted with a backtick.
+///
+/// For a table reference, a table alias and its columns, it holds for no other name. A
+/// column qualifier can be anywhere in an expression, and a few names, such as `top`,
+/// only fail to read back at some of those places, as the first item of a select list.
+/// It also holds for some other names, which are lowercase, so quoting them cannot change
+/// what they resolve to.
+#[test]
+fn test_ident_needs_quote_at() {
+    let positions = [
+        (
+            NamePosition::Ident,
+            &[
+                "SELECT a FROM zzph.t",
+                "SELECT a FROM zzph.zzph.t",
+                "SELECT * FROM (SELECT 1) AS v(zzph)",
+                "SELECT * FROM (SELECT 1, 2) AS v(a, zzph)",
+                "GRANT USAGE ON UDF zzph TO ROLE 'r'",
+            ][..],
+        ),
+        (
+            NamePosition::AfterAs,
+            &[
+                "SELECT * FROM (SELECT 1) AS zzph(a)",
+                "SELECT a FROM t AS zzph",
+            ][..],
+        ),
+        (
+            NamePosition::ColumnQualifier,
+            &[
+                "SELECT zzph.t.c FROM t",
+                "SELECT zzph.c FROM t",
+                "SELECT 1, zzph.c FROM t",
+                "SELECT 1 FROM t WHERE zzph.c = 1",
+            ][..],
+        ),
+    ];
+    let mut failures = vec![];
+    for (position, templates) in positions {
+        for name in names_to_check() {
+            let needs_quote = ident_needs_quote_at(&name, position);
+            let unquoted = Identifier::unquoted(None, name.clone());
+            let reads_back_unquoted = templates
+                .iter()
+                .all(|template| reads_back_at(template, &unquoted));
+            let exact = position != NamePosition::ColumnQualifier || name != name.to_lowercase();
+            if needs_quote == reads_back_unquoted && (!needs_quote || exact) {
+                failures.push(format!(
+                    "{name:?} {position:?}: needs quote {needs_quote}, reads back unquoted {reads_back_unquoted}"
+                ));
+            }
+            let quoted = Identifier::from_name_with_quoted(None, name.clone(), Some('`'));
+            for template in templates {
+                if !reads_back_at(template, &quoted) {
+                    failures.push(format!("{name:?} {position:?}: quoted: {template}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
