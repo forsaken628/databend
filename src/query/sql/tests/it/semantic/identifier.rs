@@ -27,11 +27,9 @@ use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::display_ident;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_sql;
-use databend_common_ast::parser::token::is_reserved_keyword;
 use databend_common_ast::parser::tokenize_sql;
 use databend_common_exception::Result;
 use databend_common_sql::NameResolutionContext;
-use databend_common_sql::variable_value_identifier;
 
 use crate::framework::golden::open_golden_file;
 use crate::framework::golden::write_case_title;
@@ -328,71 +326,6 @@ fn test_resolved_identifier_resolves_back_with_the_same_settings() -> Result<()>
                     assert!(!ident.is_quoted(), "{case}");
                 }
             }
-        }
-    }
-    Ok(())
-}
-
-/// The identifier for the value of `IDENTIFIER($variable)` is the unquoted identifier for
-/// the value, as it was, except for a reserved keyword. A reserved keyword is quoted when
-/// the quoted identifier resolves as the unquoted one does, so that it reads back as that
-/// identifier.
-#[test]
-fn test_variable_value_identifier() -> Result<()> {
-    for context in contexts() {
-        for name in NAMES {
-            let unquoted = Identifier::unquoted(None, name);
-            let ident = variable_value_identifier(&context, None, name.to_string());
-            let resolved = context.normalize_identifier(&unquoted).name;
-            if !ident.is_quoted() {
-                assert_eq!(ident, unquoted, "{name}");
-                if is_reserved_keyword(name) {
-                    // No quoted identifier resolves to `resolved`.
-                    assert!(!context.quoted_ident_case_sensitive, "{name} {context:?}");
-                    assert_ne!(resolved, resolved.to_lowercase(), "{name} {context:?}");
-                }
-                continue;
-            }
-
-            assert!(is_reserved_keyword(name), "{name}");
-            assert_eq!(
-                context.normalize_identifier(&ident).name,
-                resolved,
-                "{name}"
-            );
-            let sql = format!(
-                "SELECT {ident} FROM t",
-                ident = format_sql(&ident, FormatOptions::PERSISTED)?
-            );
-            let (Statement::Query(query), _) = parse_sql(&tokenize_sql(&sql)?, Dialect::MySQL)?
-            else {
-                panic!("{sql}");
-            };
-            let SetExpr::Select(select) = &query.body else {
-                panic!("{sql}");
-            };
-            let SelectTarget::AliasedExpr { expr, .. } = &select.select_list[0] else {
-                panic!("{sql}");
-            };
-            let Expr::ColumnRef {
-                column:
-                    ColumnRef {
-                        column: ColumnID::Name(column),
-                        ..
-                    },
-                ..
-            } = expr.as_ref()
-            else {
-                panic!("{sql}");
-            };
-            assert_eq!(
-                column,
-                &Identifier {
-                    span: column.span,
-                    ..ident.clone()
-                },
-                "{sql}"
-            );
         }
     }
     Ok(())

@@ -18,11 +18,11 @@ use databend_common_ast::Span;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Identifier;
+use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::MapAccessor;
 use databend_common_ast::ast::quote::ident_needs_quote;
 use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
 use databend_common_ast::ast::quote::resolved_name_quote;
-use databend_common_ast::parser::token::is_reserved_keyword;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::ErrorCode;
 use databend_common_exception::Result;
@@ -235,7 +235,11 @@ impl<'a> VariableNormalizer<'a> {
 
             let scalar = self.table_ctx.get_variable(&normalized_ident.name);
             if let Some(Scalar::String(s)) = scalar {
-                normalized_ident = variable_value_identifier(self.ctx, ident.span, s);
+                // The value is bound as an unquoted identifier, as before. It is marked so
+                // that a value that does not read back as one identifier is not written as
+                // SQL text (see `IdentifierFormat::RoundTrip`).
+                normalized_ident.name = s;
+                normalized_ident.ident_type = IdentifierType::VariableValue;
             } else {
                 self.error = Some(ErrorCode::SemanticError(format!(
                     "invalid variable identifier {} in session",
@@ -249,36 +253,6 @@ impl<'a> VariableNormalizer<'a> {
                 ident.name, ident.name,
             )));
         }
-    }
-}
-
-/// The identifier for `value`, the value of the variable of `IDENTIFIER($variable)`.
-///
-/// The value is a name, not SQL text, and is an unquoted identifier for it, resolved like
-/// one. Written as SQL text, a value that is not a plain name cannot be written (see
-/// `IdentifierFormat::RoundTrip`), but a plain name that is a reserved keyword would be
-/// written as that keyword. Such a value is replaced by the quoted identifier for the
-/// name it resolves to, which resolves to that name too and reads back as this one
-/// identifier. As for [`NameResolutionContext::resolved_identifier`], this holds for the
-/// settings the value is resolved with; it is only done where it does.
-pub fn variable_value_identifier(
-    ctx: &NameResolutionContext,
-    span: Span,
-    value: String,
-) -> Identifier {
-    let unquoted = Identifier::unquoted(span, value);
-    if !is_reserved_keyword(&unquoted.name) {
-        return unquoted;
-    }
-    let mut quoted = ctx.normalize_identifier(&unquoted);
-    quoted.quote = Some('`');
-    // The quoted identifier must resolve as the unquoted one does in this context. It
-    // does not for a name with an uppercase letter when unquoted identifiers are case
-    // sensitive and quoted ones are not; that name stays as it is.
-    if ctx.normalize_identifier(&quoted).name == quoted.name {
-        quoted
-    } else {
-        unquoted
     }
 }
 

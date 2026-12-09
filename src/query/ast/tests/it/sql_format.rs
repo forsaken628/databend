@@ -181,6 +181,31 @@ fn test_persisted_rejects_unresolved_identifiers() {
     }
 }
 
+/// The value of a resolved `IDENTIFIER($var)` is written verbatim when it reads back as
+/// one identifier, and cannot be written otherwise; `Display` writes it verbatim.
+#[test]
+fn test_persisted_variable_values() {
+    let value = |name: &str| Identifier {
+        span: None,
+        name: name.to_string(),
+        quote: None,
+        ident_type: IdentifierType::VariableValue,
+    };
+    for name in ["pan", "Pan", "database", "default"] {
+        assert_eq!(
+            format_sql(&value(name), FormatOptions::PERSISTED).unwrap(),
+            name
+        );
+    }
+    for name in ["from", "FROM", "div", "Current_Date", "my col", "a`b", "~"] {
+        assert!(
+            format_sql(&value(name), FormatOptions::PERSISTED).is_err(),
+            "{name}"
+        );
+        assert_eq!(value(name).to_string(), name);
+    }
+}
+
 #[test]
 fn test_persisted_alternate() {
     let expr = parse_expr(

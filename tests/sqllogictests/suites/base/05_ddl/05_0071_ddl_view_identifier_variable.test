@@ -40,25 +40,41 @@ select id as identifier($alias) from (select 1 as id)
 ----
 1
 
-# A reserved word is quoted, a plain identifier is printed as it was.
+# A plain identifier is printed as it was. A reserved word would be read as that word,
+# and quoting it would change how it resolves: it cannot be stored either.
 statement ok
 set variable (alias, col) = ('FROM', 'Pan')
 
+statement error 1005
+create or replace view v as select id as identifier($alias), pan from t
+
 statement ok
-create or replace view v as select id as identifier($alias), identifier($col) from t
+create or replace view v as select id, identifier($col) from t
 
 query TT
 show create table v
 ----
-v CREATE VIEW `identifier_variable`.`v` AS SELECT id AS `from`, Pan FROM identifier_variable.t
+v CREATE VIEW `identifier_variable`.`v` AS SELECT id, Pan FROM identifier_variable.t
 
 statement ok
 insert into t values (2, 'own')
 
 query IT
-select `from`, pan from v
+select id, pan from v
 ----
 2 own
+
+# In a statement that is not stored, the value is used as it is: a reserved word is a
+# column alias, and a JSON key keeps its case.
+query I
+select 1 as identifier($alias)
+----
+1
+
+query T
+select parse_json('{"FROM": 1, "from": 2}'):identifier($alias)
+----
+1
 
 # The column names of a view are stored in its definition too, each as one identifier.
 statement ok

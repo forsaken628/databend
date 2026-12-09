@@ -33,6 +33,7 @@ use crate::ast::SqlWriter;
 use crate::ast::format::impl_display_by_sql_format;
 use crate::ast::quote::QuotedIdent;
 use crate::ast::quote::ident_needs_quote;
+use crate::ast::quote::ident_needs_quote_anywhere;
 use crate::ast::quote::ident_opt_quote;
 use crate::ast::quote::resolved_name_quote;
 
@@ -52,6 +53,10 @@ pub enum IdentifierType {
     None,
     Hole,
     Variable,
+    /// The name that `IDENTIFIER($variable)` stands for, after the variable is resolved.
+    /// It is bound like an unquoted identifier, but it is a value and not text that the
+    /// parser read, so it may not read back as this one identifier written verbatim.
+    VariableValue,
 }
 
 impl Identifier {
@@ -65,6 +70,10 @@ impl Identifier {
 
     pub fn is_variable(&self) -> bool {
         self.ident_type == IdentifierType::Variable
+    }
+
+    pub fn is_variable_value(&self) -> bool {
+        self.ident_type == IdentifierType::VariableValue
     }
 
     // Identifiers built by code, rather than read by the parser. Pick the constructor by
@@ -155,6 +164,15 @@ impl Identifier {
         }
         if self.is_quoted() {
             write!(f, "{}", QuotedIdent(&self.name, '`'))
+        } else if self.is_variable_value() && ident_needs_quote_anywhere(&self.name) {
+            // Quoting the value would change how it resolves, so it cannot be written.
+            Err(FormatError::Unsupported(ParseError(
+                self.span,
+                format!(
+                    "identifier {} from a variable cannot be written as SQL text",
+                    QuotedString(&self.name, '\'')
+                ),
+            )))
         } else if ident_needs_quote(&self.name) {
             Err(FormatError::Unsupported(ParseError(
                 self.span,
