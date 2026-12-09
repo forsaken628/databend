@@ -1345,7 +1345,7 @@ impl LiteTableContext {
             } => {
                 let name_resolution_ctx =
                     NameResolutionContext::try_from(self.get_settings().as_ref())?;
-                let udf_name = normalize_identifier(udf_name, &name_resolution_ctx).to_string();
+                let udf_name = normalize_identifier(udf_name, &name_resolution_ctx).name;
                 UserApiProvider::instance()
                     .drop_udf(&self.tenant, &udf_name, *if_exists)
                     .await??;
