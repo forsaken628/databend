@@ -2061,6 +2061,20 @@ impl TokenKind {
     }
 }
 
+/// Whether `name`, written unquoted, is lexed as one identifier or keyword token.
+///
+/// A name of identifier characters can still be more than one token: a keyword is
+/// matched by its ASCII letters only, so a keyword followed by a character that only
+/// continues an identifier past ASCII, such as `select列`, is that keyword and then an
+/// identifier.
+pub fn is_one_word(name: &str) -> bool {
+    let mut lexer = TokenKind::lexer(name);
+    let Some(kind) = lexer.next() else {
+        return false;
+    };
+    lexer.span() == (0..name.len()) && (kind == TokenKind::Ident || kind.is_keyword())
+}
+
 /// Whether `name`, written unquoted, is lexed as one keyword that is not read as an
 /// identifier at some position: it is reserved as an identifier, or it is not read as a
 /// column reference in an expression.
@@ -2097,6 +2111,26 @@ mod tests {
             "default", "date_add", "database", "pan", "from_x", "from x", "", "\"from\"",
         ] {
             assert!(!is_reserved_keyword(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_is_one_word() {
+        use super::is_one_word;
+
+        for name in [
+            "pan",
+            "select",
+            "Current_Date",
+            "列",
+            "列select",
+            "select$1",
+            "a列",
+        ] {
+            assert!(is_one_word(name), "{name}");
+        }
+        for name in ["select列", "current_date列", "FROMé", "", "a b", "`a`"] {
+            assert!(!is_one_word(name), "{name}");
         }
     }
 

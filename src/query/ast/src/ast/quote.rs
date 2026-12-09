@@ -20,11 +20,14 @@ use std::str::FromStr;
 use crate::parser::Dialect;
 use crate::parser::token::is_ident_continue;
 use crate::parser::token::is_ident_start;
+use crate::parser::token::is_one_word;
 use crate::parser::token::is_reserved_keyword;
 
 // An identifier does not need quoting if it matches the rules defined by
 // is_ident_start / is_ident_continue (ASCII letters, underscore, digits, `$`,
 // plus any Unicode Alphabetic character — CJK, Cyrillic, etc.).
+//
+// The characters must also be lexed as one token, see `is_one_word`.
 //
 // There are also two known special cases in Databend which do not require quoting:
 // - "~" is a valid stage name
@@ -51,7 +54,9 @@ pub fn ident_needs_quote(ident: &str) -> bool {
         }
     }
 
-    false
+    // The characters are those of an identifier, but a keyword prefix followed by a
+    // non-ASCII character is lexed as two tokens.
+    !is_one_word(ident)
 }
 
 /// Whether `name` must be quoted to be read back as this one identifier: it is not a

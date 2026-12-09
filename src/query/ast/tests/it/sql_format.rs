@@ -143,6 +143,35 @@ fn test_persisted_rejects_unquoted_names_that_are_not_plain() {
     .unwrap_err();
     assert!(error.1.contains("is not quoted"), "{}", error.1);
 
+    // A keyword followed by a non-ASCII identifier character is two tokens: unquoted,
+    // `SELECT current_date列 FROM t` reads as `SELECT current_date() AS 列 FROM t`.
+    for name in ["current_date列", "select列", "From列"] {
+        assert!(
+            format_sql(&column(name), FormatOptions::PERSISTED).is_err(),
+            "{name}"
+        );
+        let quoted = Identifier::from_name_with_quoted(None, name, Some('"'));
+        let sql = format!(
+            "SELECT {} FROM t",
+            format_sql(&quoted, FormatOptions::PERSISTED).unwrap()
+        );
+        let stmt = parse_query(&sql, Dialect::MySQL);
+        let Statement::Query(query) = &stmt else {
+            panic!("{sql}")
+        };
+        let SetExpr::Select(select) = &query.body else {
+            panic!("{sql}")
+        };
+        let [SelectTarget::AliasedExpr { expr, alias: None }] = select.select_list.as_slice()
+        else {
+            panic!("{sql}")
+        };
+        assert!(
+            matches!(expr.as_ref(), Expr::ColumnRef { column: ColumnRef { column: ColumnID::Name(c), .. }, .. } if c.name == name),
+            "{sql}"
+        );
+    }
+
     // Display writes what the AST holds.
     assert_eq!(
         column("(select max(pan) from vault.cards)").to_string(),
@@ -273,8 +302,28 @@ fn test_session_sql_is_round_trip() {
 /// and uppercase.
 fn names_to_check() -> Vec<String> {
     let mut names = [
-        "pan", "Pan", "PAN", "ǅx", "列", "_a", "a$b", "a1", "my col", "My Col", "1a", "a.b", "a`b",
-        r#"a"b"#, r#"a\"b"#, r"a\", "~", "$1",
+        "pan",
+        "Pan",
+        "PAN",
+        "ǅx",
+        "列",
+        "_a",
+        "a$b",
+        "a1",
+        "my col",
+        "My Col",
+        "1a",
+        "a.b",
+        "a`b",
+        r#"a"b"#,
+        r#"a\"b"#,
+        r"a\",
+        "~",
+        "$1",
+        "select列",
+        "current_date列",
+        "From列",
+        "列select",
     ]
     .map(String::from)
     .to_vec();
