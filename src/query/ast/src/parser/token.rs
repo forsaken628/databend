@@ -2075,6 +2075,17 @@ pub fn is_one_word(name: &str) -> bool {
     lexer.span() == (0..name.len()) && (kind == TokenKind::Ident || kind.is_keyword())
 }
 
+/// Whether `name`, written unquoted, is lexed as one identifier token, not a keyword.
+///
+/// Wherever an identifier is accepted, an identifier token is read as that identifier.
+/// A keyword is not: even where it is not reserved, it can be read as something else
+/// depending on the tokens after it, such as `interval + 1` read as an interval, or
+/// `current_date` read as a function call.
+pub fn is_ident_token(name: &str) -> bool {
+    let mut lexer = TokenKind::lexer(name);
+    lexer.next() == Some(TokenKind::Ident) && lexer.span() == (0..name.len())
+}
+
 /// Whether `name`, written unquoted, is lexed as one keyword that is not read as an
 /// identifier at some position: it is reserved as an identifier, or it is not read as a
 /// column reference in an expression.

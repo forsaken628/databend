@@ -20,6 +20,7 @@ use std::str::FromStr;
 use crate::parser::Dialect;
 use crate::parser::token::is_ident_continue;
 use crate::parser::token::is_ident_start;
+use crate::parser::token::is_ident_token;
 use crate::parser::token::is_one_word;
 use crate::parser::token::is_reserved_keyword;
 
@@ -63,21 +64,35 @@ pub fn ident_needs_quote(ident: &str) -> bool {
 /// plain name, or it is a keyword that is not read as an identifier at some position
 /// (see `is_reserved_keyword`).
 ///
-/// For database and table qualifiers and for column references at the start of an
-/// expression, this holds exactly for the names that do not read back unquoted, in every
-/// dialect. Other positions can read some other keywords as something else, depending on
-/// the tokens after them, such as `interval + 1`.
+/// For database and table qualifiers and for the column names of a table alias, this
+/// holds exactly for the names that do not read back unquoted, in every dialect. In an
+/// expression, other keywords can be read as something else, depending on the tokens
+/// after them, such as `interval + 1`: a name there is quoted unless it is lexed as an
+/// identifier token, see `resolved_name_quote`.
 pub fn ident_needs_quote_anywhere(name: &str) -> bool {
     name == "~" || ident_needs_quote(name) || is_reserved_keyword(name)
 }
 
 /// The quote of an identifier for `name`, a name that is already resolved, so that it
-/// resolves to `name` again when bound or written as SQL text and parsed: a name that
-/// is not a plain lowercase name, or is a reserved keyword, is quoted.
+/// resolves to `name` again when bound or written as SQL text and parsed, wherever it
+/// is in an expression: a name with an uppercase letter, or that is not lexed as one
+/// identifier token (see `is_ident_token`), such as any keyword, is quoted.
 ///
 /// A quoted identifier resolves as written when `quoted_ident_case_sensitive` is set,
-/// which is the default.
+/// which is the default. A quoted lowercase name resolves to itself in every setting.
 pub fn resolved_name_quote(name: &str) -> Option<char> {
+    (name != name.to_lowercase() || !is_ident_token(name)).then_some('`')
+}
+
+/// The quote of an identifier for `name`, a name that is already resolved, written as
+/// the catalog, database or table of a table reference or a column reference, or as a
+/// table alias or its column names: a name with an uppercase letter, or for which
+/// [`ident_needs_quote_anywhere`] holds, is quoted.
+///
+/// A keyword that is not reserved as an identifier reads back as an identifier at these
+/// positions, so it is written unquoted as before; [`resolved_name_quote`] is the quote
+/// for any other position.
+pub fn resolved_qualifier_quote(name: &str) -> Option<char> {
     (name != name.to_lowercase() || ident_needs_quote_anywhere(name)).then_some('`')
 }
 

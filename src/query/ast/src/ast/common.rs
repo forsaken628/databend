@@ -33,9 +33,10 @@ use crate::ast::SqlWriter;
 use crate::ast::format::impl_display_by_sql_format;
 use crate::ast::quote::QuotedIdent;
 use crate::ast::quote::ident_needs_quote;
-use crate::ast::quote::ident_needs_quote_anywhere;
 use crate::ast::quote::ident_opt_quote;
 use crate::ast::quote::resolved_name_quote;
+use crate::ast::quote::resolved_qualifier_quote;
+use crate::parser::token::is_ident_token;
 
 // Identifier of table name or column name.
 #[derive(Debug, Clone, PartialEq, Eq, Drive, DriveMut)]
@@ -116,6 +117,14 @@ impl Identifier {
         Self::unquoted(span, name)
     }
 
+    /// A name that is already resolved, written as a qualifier or a table alias, see
+    /// [`resolved_qualifier_quote`].
+    pub fn resolved_qualifier(span: Span, name: impl Into<String>) -> Self {
+        let name = name.into();
+        let quote = resolved_qualifier_quote(&name);
+        Self::from_name_with_quoted(span, name, quote)
+    }
+
     /// The hole `IDENTIFIER(:index)` of a script template.
     pub fn hole(span: Span, index: usize) -> Self {
         Self {
@@ -164,8 +173,10 @@ impl Identifier {
         }
         if self.is_quoted() {
             write!(f, "{}", QuotedIdent(&self.name, '`'))
-        } else if self.is_variable_value() && ident_needs_quote_anywhere(&self.name) {
-            // Quoting the value would change how it resolves, so it cannot be written.
+        } else if self.is_variable_value() && !is_ident_token(&self.name) {
+            // The value is only read back as this one identifier when it is lexed as an
+            // identifier token (see `is_ident_token`). Quoting it would change how it
+            // resolves, so it cannot be written otherwise.
             Err(FormatError::Unsupported(ParseError(
                 self.span,
                 format!(

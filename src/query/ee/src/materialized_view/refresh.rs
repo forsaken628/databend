@@ -53,6 +53,7 @@ use databend_common_sql::Planner;
 use databend_common_sql::check_materialized_view_invalid;
 use databend_common_sql::is_materialized_view_physical_schema_changed;
 use databend_common_sql::materialized_view_ident;
+use databend_common_sql::materialized_view_qualifier_ident;
 use databend_common_sql::parse_materialized_view_query;
 use databend_common_sql::plans::Plan;
 use databend_common_sql::record_materialized_view_schema_changed;
@@ -434,7 +435,7 @@ impl<'a> MaterializedViewRefresh<'a> {
             span: None,
             column: ColumnRef {
                 database: None,
-                table: table.map(materialized_view_ident),
+                table: table.map(materialized_view_qualifier_ident),
                 column: ColumnID::Name(materialized_view_ident(column)),
             },
         }
@@ -535,7 +536,7 @@ impl<'a> MaterializedViewRefresh<'a> {
         let update_list = fields
             .iter()
             .map(|field| MutationUpdateExpr {
-                table: Some(materialized_view_ident("mv")),
+                table: Some(materialized_view_qualifier_ident("mv")),
                 name: materialized_view_ident(field.name()),
                 expr: Self::column_ref(Some("changes"), field.name()),
             })
@@ -557,12 +558,12 @@ impl<'a> MaterializedViewRefresh<'a> {
 
         Statement::MergeInto(MergeIntoStmt {
             hints: None,
-            catalog: Some(materialized_view_ident(&self.catalog)),
-            database: Some(materialized_view_ident(&self.database)),
-            table_ident: materialized_view_ident(&self.view_name),
+            catalog: Some(materialized_view_qualifier_ident(&self.catalog)),
+            database: Some(materialized_view_qualifier_ident(&self.database)),
+            table_ident: materialized_view_qualifier_ident(&self.view_name),
             source: Self::changes_source(source),
             target_alias: Some(TableAlias {
-                name: materialized_view_ident("mv"),
+                name: materialized_view_qualifier_ident("mv"),
                 columns: vec![],
                 keep_database_name: false,
             }),
@@ -606,7 +607,7 @@ impl<'a> MaterializedViewRefresh<'a> {
         MutationSource::Select {
             query: Box::new(changes_query),
             source_alias: TableAlias {
-                name: materialized_view_ident("changes"),
+                name: materialized_view_qualifier_ident("changes"),
                 columns: vec![],
                 keep_database_name: false,
             },
@@ -618,9 +619,9 @@ impl<'a> MaterializedViewRefresh<'a> {
             hints: None,
             with: None,
             table: TableRef {
-                catalog: Some(materialized_view_ident(&self.catalog)),
-                database: Some(materialized_view_ident(&self.database)),
-                table: materialized_view_ident(&self.view_name),
+                catalog: Some(materialized_view_qualifier_ident(&self.catalog)),
+                database: Some(materialized_view_qualifier_ident(&self.database)),
+                table: materialized_view_qualifier_ident(&self.view_name),
             },
             columns: vec![],
             source: InsertSource::Select {
@@ -691,11 +692,11 @@ impl<'a> MaterializedViewRefresh<'a> {
                 format!(
                     "{}.{}",
                     format_sql(
-                        &materialized_view_ident(source_database),
+                        &materialized_view_qualifier_ident(source_database),
                         FormatOptions::SESSION_SQL
                     )?,
                     format_sql(
-                        &materialized_view_ident(&changes_source_name),
+                        &materialized_view_qualifier_ident(&changes_source_name),
                         FormatOptions::SESSION_SQL
                     )?
                 ),
@@ -822,11 +823,11 @@ impl<'a> MaterializedViewRefresh<'a> {
                  SELECT {columns} FROM ({delta}) AS _mv_delta\
                  ) AS _mv_top_n ORDER BY {order_by} LIMIT {limit}",
                 format_sql(
-                    &materialized_view_ident(&self.database),
+                    &materialized_view_qualifier_ident(&self.database),
                     FormatOptions::SESSION_SQL
                 )?,
                 format_sql(
-                    &materialized_view_ident(&storage_name),
+                    &materialized_view_qualifier_ident(&storage_name),
                     FormatOptions::SESSION_SQL
                 )?,
             ),

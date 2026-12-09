@@ -30,6 +30,7 @@ use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_expr;
 use databend_common_ast::parser::parse_sql;
 use databend_common_ast::parser::token::TokenKind;
+use databend_common_ast::parser::token::is_ident_token;
 use databend_common_ast::parser::tokenize_sql;
 use strum::IntoEnumIterator;
 
@@ -220,13 +221,25 @@ fn test_persisted_variable_values() {
         quote: None,
         ident_type: IdentifierType::VariableValue,
     };
-    for name in ["pan", "Pan", "database", "default"] {
+    for name in ["pan", "Pan", "_x$1", "列"] {
         assert_eq!(
             format_sql(&value(name), FormatOptions::PERSISTED).unwrap(),
             name
         );
     }
-    for name in ["from", "FROM", "div", "Current_Date", "my col", "a`b", "~"] {
+    for name in [
+        "from",
+        "FROM",
+        "div",
+        "Current_Date",
+        "interval",
+        "database",
+        "default",
+        "my col",
+        "a`b",
+        "~",
+        "select列",
+    ] {
         assert!(
             format_sql(&value(name), FormatOptions::PERSISTED).is_err(),
             "{name}"
@@ -422,4 +435,149 @@ fn test_ident_needs_quote_anywhere_for_qualifiers() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Statements with an identifier `zzph` at each kind of position that a name written by
+/// the code, or the value of `IDENTIFIER($var)`, can take in an expression or a query.
+const NAME_POSITIONS: &[&str] = &[
+    "SELECT zzph FROM t",
+    "SELECT zzph + 1 FROM t",
+    "SELECT zzph - 1, zzph * 2 FROM t",
+    "SELECT zzph, 1 FROM t",
+    "SELECT (zzph) FROM t",
+    "SELECT -zzph FROM t",
+    "SELECT NOT zzph FROM t",
+    "SELECT zzph IS NULL FROM t",
+    "SELECT zzph IN (1) FROM t",
+    "SELECT zzph BETWEEN 1 AND 2 FROM t",
+    "SELECT zzph LIKE 'a' FROM t",
+    "SELECT CAST(zzph AS INT) FROM t",
+    "SELECT zzph::INT FROM t",
+    "SELECT zzph(1) FROM t",
+    "SELECT f(zzph, 1) FROM t",
+    "SELECT zzph[1] FROM t",
+    "SELECT v:zzph FROM t",
+    "SELECT v[zzph] FROM t",
+    "SELECT t.zzph FROM t",
+    "SELECT zzph.a FROM zzph",
+    "SELECT 1 AS zzph FROM t",
+    "SELECT 1 zzph FROM t",
+    "SELECT a FROM t AS zzph",
+    "SELECT a FROM t zzph",
+    "SELECT a FROM t zzph WHERE a = 1",
+    "SELECT a FROM t zzph INNER JOIN u ON 1 = 1",
+    "SELECT * FROM (SELECT 1) AS zzph(zzph)",
+    "SELECT a FROM zzph.t",
+    "SELECT a FROM t WHERE zzph = 1",
+    "SELECT a FROM t WHERE a = zzph",
+    "SELECT a FROM t GROUP BY zzph",
+    "SELECT a FROM t GROUP BY zzph, a",
+    "SELECT a FROM t ORDER BY zzph",
+    "SELECT a FROM t ORDER BY zzph DESC",
+    "SELECT CASE WHEN zzph THEN zzph ELSE zzph END FROM t",
+    "SELECT count(*) OVER (PARTITION BY zzph ORDER BY zzph) FROM t",
+    "SELECT array_map(a, zzph -> zzph + 1) FROM t",
+];
+
+#[derive(derive_visitor::VisitorMut)]
+#[visitor(Identifier(enter))]
+struct PlaceholderReplacer<'a> {
+    with: &'a dyn Fn() -> Identifier,
+}
+
+impl PlaceholderReplacer<'_> {
+    fn enter_identifier(&mut self, ident: &mut Identifier) {
+        if ident.name == "zzph" {
+            *ident = Identifier {
+                span: ident.span,
+                ..(self.with)()
+            };
+        }
+    }
+}
+
+/// For each name and position, the statement with `ident(name)` at the position, written
+/// as persisted SQL text, read back (in every dialect) as a statement that is written as
+/// the one it was written from. Returns the names and positions it cannot be written at.
+fn check_names_at_positions(
+    positions: &[&str],
+    ident: &dyn Fn(&str) -> Identifier,
+) -> Vec<(String, String)> {
+    use derive_visitor::DriveMut;
+
+    let mut rejected = vec![];
+    let mut failures = vec![];
+    for position in positions {
+        let template = parse_query(position, Dialect::PostgreSQL);
+        for name in names_to_check() {
+            let mut stmt = template.clone();
+            stmt.drive_mut(&mut PlaceholderReplacer {
+                with: &|| ident(&name),
+            });
+            let Ok(sql) = format_sql(&stmt, FormatOptions::PERSISTED) else {
+                rejected.push((name.clone(), position.to_string()));
+                continue;
+            };
+            for dialect in [Dialect::PostgreSQL, Dialect::MySQL] {
+                let read = tokenize_sql(&sql)
+                    .ok()
+                    .and_then(|tokens| parse_sql(&tokens, dialect).ok())
+                    .map(|(read, _)| read.to_string());
+                if read.as_deref() != Some(stmt.to_string().as_str()) {
+                    failures.push(format!("{name:?} {dialect:?}: {sql} read as {read:?}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    rejected
+}
+
+/// The value of `IDENTIFIER($var)` keeps its meaning in persisted SQL text wherever it
+/// is, and only an identifier token can be written.
+#[test]
+fn test_variable_values_read_back_at_every_position() {
+    let rejected = check_names_at_positions(NAME_POSITIONS, &|name| Identifier {
+        span: None,
+        name: name.to_string(),
+        quote: None,
+        ident_type: IdentifierType::VariableValue,
+    });
+    for (name, position) in rejected {
+        assert!(!is_ident_token(&name), "{name:?} at {position}");
+    }
+}
+
+/// A resolved name keeps its meaning in persisted SQL text wherever it is.
+#[test]
+fn test_resolved_names_read_back_at_every_position() {
+    let rejected =
+        check_names_at_positions(NAME_POSITIONS, &|name| Identifier::resolved(None, name));
+    assert!(rejected.is_empty(), "{rejected:?}");
+}
+
+/// Statements with an identifier `zzph` as qualifiers and table aliases.
+const QUALIFIER_POSITIONS: &[&str] = &[
+    "SELECT a FROM zzph.t",
+    "SELECT a FROM zzph.zzph.t",
+    "SELECT zzph.t.a FROM zzph.t",
+    "SELECT zzph.a FROM t AS zzph",
+    "SELECT * FROM (SELECT 1) AS zzph(zzph)",
+    "SELECT * FROM (SELECT 1, 2) AS zzph(zzph, zzph)",
+];
+
+/// A name quoted only where `ident_needs_quote_anywhere` holds, as
+/// `NameResolutionContext::resolved_identifier` writes the catalog, database and table
+/// qualifiers and the table alias of a stored query, keeps its meaning there.
+#[test]
+fn test_qualifiers_and_table_aliases_read_back() {
+    let rejected = check_names_at_positions(QUALIFIER_POSITIONS, &|name| {
+        let quote = ident_needs_quote_anywhere(name).then_some('`');
+        Identifier::from_name_with_quoted(None, name, quote)
+    });
+    assert!(rejected.is_empty(), "{rejected:?}");
+    let rejected = check_names_at_positions(QUALIFIER_POSITIONS, &|name| {
+        Identifier::resolved_qualifier(None, name)
+    });
+    assert!(rejected.is_empty(), "{rejected:?}");
 }

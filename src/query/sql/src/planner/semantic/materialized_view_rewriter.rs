@@ -130,6 +130,12 @@ pub fn materialized_view_ident(name: &str) -> Identifier {
     Identifier::resolved(None, name)
 }
 
+/// The identifier for a resolved catalog, database or table name, or a table alias, in
+/// an MV definition or refresh statement, see `resolved_qualifier_quote`.
+pub fn materialized_view_qualifier_ident(name: &str) -> Identifier {
+    Identifier::resolved_qualifier(None, name)
+}
+
 /// Build `SELECT <target> FROM <source>` for each star target of an MV definition, in
 /// select-list order.
 ///
@@ -938,7 +944,7 @@ impl VisitorMut for MaterializedViewRewriter {
             && let Some(TableReference::Table { table, .. }) = stmt.from.first_mut()
             && table.database.is_none()
         {
-            table.database = Some(materialized_view_ident(&self.source_database));
+            table.database = Some(materialized_view_qualifier_ident(&self.source_database));
         }
         Ok(VisitControl::Continue)
     }
