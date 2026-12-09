@@ -128,7 +128,7 @@ fn test_persisted_rejects_unquoted_names_that_are_not_plain() {
         column: ColumnRef {
             database: None,
             table: None,
-            column: ColumnID::Name(Identifier::from_name(None, name)),
+            column: ColumnID::Name(Identifier::unquoted(None, name)),
         },
     };
     let error = format_sql(

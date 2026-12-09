@@ -64,6 +64,16 @@ pub fn ident_needs_quote_anywhere(name: &str) -> bool {
     name == "~" || ident_needs_quote(name) || is_reserved_keyword(name)
 }
 
+/// The quote of an identifier for `name`, a name that is already resolved, so that it
+/// resolves to `name` again when bound or written as SQL text and parsed: a name that
+/// is not a plain lowercase name, or is a reserved keyword, is quoted.
+///
+/// A quoted identifier resolves as written when `quoted_ident_case_sensitive` is set,
+/// which is the default.
+pub fn resolved_name_quote(name: &str) -> Option<char> {
+    (name != name.to_lowercase() || ident_needs_quote_anywhere(name)).then_some('`')
+}
+
 pub fn display_ident(
     name: &str,
     force_quoted_ident: bool,

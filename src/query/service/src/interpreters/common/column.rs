@@ -19,6 +19,7 @@ use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::format_sql_alternate;
+use databend_common_ast::ast::quote::resolved_name_quote;
 use databend_common_ast::parser::Dialect;
 use databend_common_ast::parser::parse_cluster_key_exprs;
 use databend_common_ast::parser::parse_comma_separated_idents;
@@ -28,7 +29,6 @@ use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::Result;
 use databend_common_sql::NameResolutionContext;
 use databend_common_sql::normalize_identifier;
-use databend_common_sql::resolved_name_quote;
 use derive_visitor::DriveMut;
 use derive_visitor::VisitorMut;
 

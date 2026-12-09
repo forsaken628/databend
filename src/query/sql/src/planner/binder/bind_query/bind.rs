@@ -55,7 +55,6 @@ use crate::plans::BoundColumnRef;
 use crate::plans::ScalarExpr;
 use crate::plans::Sort;
 use crate::plans::SortItem;
-use crate::resolved_name_ident;
 
 #[derive(Debug, Default)]
 struct CTERefCounter {
@@ -343,8 +342,8 @@ impl Binder {
         let catalog = self.ctx.get_current_catalog();
         let create_table_stmt = CreateTableStmt {
             create_option: CreateOption::Create,
-            catalog: Some(resolved_name_ident(Span::None, &catalog)),
-            database: Some(resolved_name_ident(Span::None, &database)),
+            catalog: Some(Identifier::resolved(Span::None, &catalog)),
+            database: Some(Identifier::resolved(Span::None, &database)),
             table: table_identifier,
             source,
             engine: Some(engine),
@@ -418,10 +417,10 @@ impl VisitorMut for TableNameReplacer {
                         keep_database_name: false,
                     });
                 }
-                table.table = resolved_name_ident(table.table.span, new_name);
+                table.table = Identifier::resolved(table.table.span, new_name);
                 // Temporary CTE tables live in the session namespace, not in the view.
-                table.catalog = Some(resolved_name_ident(*span, &self.catalog));
-                table.database = Some(resolved_name_ident(*span, &self.database));
+                table.catalog = Some(Identifier::resolved(*span, &self.catalog));
+                table.database = Some(Identifier::resolved(*span, &self.database));
             }
         }
         Ok(VisitControl::Continue)
@@ -436,7 +435,7 @@ impl VisitorMut for TableNameReplacer {
         {
             // The table reference now names the session temporary table, so a
             // database-qualified column must follow it there.
-            *database = resolved_name_ident(database.span, &self.database);
+            *database = Identifier::resolved(database.span, &self.database);
         }
         Ok(VisitControl::Continue)
     }
@@ -464,7 +463,7 @@ impl TableNameReplacer {
         let Some(new_name) = self.new_name.get(&name) else {
             return false;
         };
-        *identifier = resolved_name_ident(identifier.span, new_name);
+        *identifier = Identifier::resolved(identifier.span, new_name);
         true
     }
 }

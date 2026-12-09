@@ -789,7 +789,7 @@ impl SelectRewriter {
             new_select_list.push(Self::target_func_from_name_args(
                 new_aggregate_name.clone(),
                 args,
-                Some(Identifier::from_name(stmt.span, alias)),
+                Some(Identifier::unquoted(stmt.span, alias)),
             ));
         }
         Ok(())
@@ -871,12 +871,12 @@ impl SelectRewriter {
                 })
             }
             TableReference::Subquery { alias, .. } => alias.clone().unwrap_or_else(|| TableAlias {
-                name: Identifier::from_name(Self::table_ref_span(table_ref), "__pivot_subquery"),
+                name: Identifier::plain(Self::table_ref_span(table_ref), "__pivot_subquery"),
                 columns: vec![],
                 keep_database_name: false,
             }),
             _ => TableAlias {
-                name: Identifier::from_name(Self::table_ref_span(table_ref), "__pivot_subquery"),
+                name: Identifier::plain(Self::table_ref_span(table_ref), "__pivot_subquery"),
                 columns: vec![],
                 keep_database_name: false,
             },

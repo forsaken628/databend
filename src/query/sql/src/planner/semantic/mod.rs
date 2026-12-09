@@ -50,8 +50,6 @@ pub use name_resolution::StoredKeyNormalizer;
 pub use name_resolution::VariableNormalizer;
 pub use name_resolution::compare_table_name;
 pub use name_resolution::normalize_identifier;
-pub use name_resolution::resolved_name_ident;
-pub use name_resolution::resolved_name_quote;
 pub(crate) use type_check::AdjacentDayFunction;
 pub use type_check::AuthFunction;
 pub(crate) use type_check::CoreExprArena;

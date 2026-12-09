@@ -56,7 +56,6 @@ use databend_common_meta_app::schema::TableMeta;
 use crate::MetadataRef;
 use crate::NameResolutionContext;
 use crate::normalize_identifier;
-use crate::resolved_name_ident;
 
 /// Parse persisted materialized-view SQL and require a query statement.
 ///
@@ -128,7 +127,7 @@ pub fn check_materialized_view_source_without_policy(
 /// uppercase letters, a reserved keyword or characters outside an unquoted identifier must
 /// keep a quote.
 pub fn materialized_view_ident(name: &str) -> Identifier {
-    resolved_name_ident(None, name)
+    Identifier::resolved(None, name)
 }
 
 /// Build `SELECT <target> FROM <source>` for each star target of an MV definition, in
@@ -365,10 +364,10 @@ impl MaterializedViewRewriter {
                 column: ColumnRef {
                     database: None,
                     table: None,
-                    column: ColumnID::Name(Identifier::from_name(None, CHANGE_ROW_ID_COL_NAME)),
+                    column: ColumnID::Name(Identifier::plain(None, CHANGE_ROW_ID_COL_NAME)),
                 },
             }),
-            alias: Some(Identifier::from_name(
+            alias: Some(Identifier::plain(
                 None,
                 MATERIALIZED_VIEW_SOURCE_ROW_ID_COLUMN,
             )),
@@ -549,7 +548,7 @@ impl AggregateExprRewriter<'_> {
         Expr::FunctionCall {
             span: original.span(),
             func: FunctionCall {
-                name: Identifier::from_name(original.span(), name),
+                name: Identifier::unquoted(original.span(), name),
                 ..func.clone()
             },
         }
@@ -603,7 +602,7 @@ impl AggregateExprRewriter<'_> {
             span: expr.span(),
             func: FunctionCall {
                 distinct: false,
-                name: Identifier::from_name(expr.span(), "if"),
+                name: Identifier::plain(expr.span(), "if"),
                 args: vec![
                     Expr::BinaryOp {
                         span: expr.span(),
@@ -677,7 +676,7 @@ impl VisitorMut for AggregateExprRewriter<'_> {
                     span: expr.span(),
                     func: FunctionCall {
                         distinct: false,
-                        name: Identifier::from_name(expr.span(), "count_state"),
+                        name: Identifier::plain(expr.span(), "count_state"),
                         args: vec![],
                         params: vec![],
                         order_by: vec![],

@@ -373,7 +373,7 @@ impl Binder {
             for requirement in requirements.into_values() {
                 select.select_list.push(SelectTarget::AliasedExpr {
                     expr: Box::new(requirement.expr),
-                    alias: Some(Identifier::from_name(None, requirement.output_column)),
+                    alias: Some(Identifier::plain(None, requirement.output_column)),
                 });
             }
         }
@@ -686,7 +686,7 @@ impl VisitorMut for MaterializedCteVirtualColumnRewriter {
             column: ColumnRef {
                 database: None,
                 table: column.table,
-                column: ColumnID::Name(Identifier::from_name(None, output_column)),
+                column: ColumnID::Name(Identifier::plain(None, output_column)),
             },
         };
         Ok(VisitControl::SkipChildren)

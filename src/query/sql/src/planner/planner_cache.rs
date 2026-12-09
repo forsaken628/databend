@@ -20,7 +20,6 @@ use std::sync::LazyLock;
 use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::FunctionCall;
 use databend_common_ast::ast::Identifier;
-use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::Statement;
 use databend_common_ast::ast::TableReference;
 use databend_common_ast::ast::format_sql;
@@ -506,17 +505,11 @@ impl TableRefVisitor {
                 self.cache_miss = true;
                 return;
             }
-            let catalog = table.catalog.clone().unwrap_or(Identifier {
-                span: None,
-                name: self.ctx.get_current_catalog(),
-                quote: None,
-                ident_type: IdentifierType::None,
+            let catalog = table.catalog.clone().unwrap_or_else(|| {
+                Identifier::resolved_as_unquoted(None, self.ctx.get_current_catalog())
             });
-            let database = table.database.clone().unwrap_or(Identifier {
-                span: None,
-                name: self.ctx.get_current_database(),
-                quote: None,
-                ident_type: IdentifierType::None,
+            let database = table.database.clone().unwrap_or_else(|| {
+                Identifier::resolved_as_unquoted(None, self.ctx.get_current_database())
             });
 
             let catalog_name = normalize_identifier(&catalog, &self.name_resolution_ctx).name;

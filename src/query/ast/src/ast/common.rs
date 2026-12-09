@@ -34,6 +34,7 @@ use crate::ast::format::impl_display_by_sql_format;
 use crate::ast::quote::QuotedIdent;
 use crate::ast::quote::ident_needs_quote;
 use crate::ast::quote::ident_opt_quote;
+use crate::ast::quote::resolved_name_quote;
 
 // Identifier of table name or column name.
 #[derive(Debug, Clone, PartialEq, Eq, Drive, DriveMut)]
@@ -66,12 +67,53 @@ impl Identifier {
         self.ident_type == IdentifierType::Variable
     }
 
-    pub fn from_name(span: Span, name: impl Into<String>) -> Self {
+    // Identifiers built by code, rather than read by the parser. Pick the constructor by
+    // what the name is: whether it needs a quote follows from that.
+
+    /// A fixed name that the code writes, such as a function name or the name of an
+    /// internal column. It is a plain name, so it needs no quote.
+    pub fn plain(span: Span, name: impl Into<String>) -> Self {
+        let name = name.into();
+        debug_assert!(!ident_needs_quote(&name), "{name:?} is not a plain name");
+        Self::unquoted(span, name)
+    }
+
+    /// A name read as if it were written without quotes, for a name that a user or an
+    /// API gives as such: binding folds it like an unquoted identifier, and it is written
+    /// verbatim.
+    pub fn unquoted(span: Span, name: impl Into<String>) -> Self {
         Self {
             span,
             name: name.into(),
             quote: None,
             ident_type: IdentifierType::None,
+        }
+    }
+
+    /// A name that is already resolved, such as a column name from a schema. It is
+    /// quoted when needed (see [`resolved_name_quote`]) so that it resolves to `name`
+    /// again, when bound and when written as SQL and parsed back.
+    pub fn resolved(span: Span, name: impl Into<String>) -> Self {
+        let name = name.into();
+        let quote = resolved_name_quote(&name);
+        Self::from_name_with_quoted(span, name, quote)
+    }
+
+    /// A resolved name used as an unquoted identifier. Binding folds it again, so it
+    /// only resolves to `name` when `name` is a plain lowercase name, and it is written
+    /// verbatim. Some code builds identifiers this way; it is kept to not change their
+    /// behavior. New code uses [`Identifier::resolved`].
+    pub fn resolved_as_unquoted(span: Span, name: impl Into<String>) -> Self {
+        Self::unquoted(span, name)
+    }
+
+    /// The hole `IDENTIFIER(:index)` of a script template.
+    pub fn hole(span: Span, index: usize) -> Self {
+        Self {
+            span,
+            name: index.to_string(),
+            quote: None,
+            ident_type: IdentifierType::Hole,
         }
     }
 

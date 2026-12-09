@@ -348,7 +348,7 @@ impl PartitionKeyTimezonePinner<'_> {
         AstExpr::FunctionCall {
             span,
             func: FunctionCall {
-                name: Identifier::from_name(span, func_name),
+                name: Identifier::unquoted(span, func_name),
                 args: vec![arg, self.timezone_literal()],
                 ..Default::default()
             },

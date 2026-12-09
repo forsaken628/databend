@@ -14,7 +14,6 @@
 
 use std::sync::Arc;
 
-use databend_common_ast::Span;
 use databend_common_ast::ast::ColumnID;
 use databend_common_ast::ast::ColumnRef;
 use databend_common_ast::ast::Identifier;
@@ -22,6 +21,7 @@ use databend_common_ast::ast::IdentifierType;
 use databend_common_ast::ast::MapAccessor;
 use databend_common_ast::ast::quote::ident_needs_quote;
 use databend_common_ast::ast::quote::ident_needs_quote_anywhere;
+use databend_common_ast::ast::quote::resolved_name_quote;
 use databend_common_catalog::table_context::TableContext;
 use databend_common_exception::ErrorCode;
 use databend_common_exception::Result;
@@ -127,18 +127,6 @@ impl TryFrom<&Settings> for NameResolutionContext {
 /// Normalize identifier with given `NameResolutionContext`
 pub fn normalize_identifier(ident: &Identifier, context: &NameResolutionContext) -> Identifier {
     context.normalize_identifier(ident)
-}
-
-/// The quote of an identifier that names `name`, a name that is already resolved, so
-/// that it resolves to `name` again when the AST is written as SQL text and parsed:
-/// a name that is not a plain lowercase name is quoted.
-pub fn resolved_name_quote(name: &str) -> Option<char> {
-    (name != name.to_lowercase() || ident_needs_quote_anywhere(name)).then_some('`')
-}
-
-/// An identifier for `name`, a name that is already resolved: see [`resolved_name_quote`].
-pub fn resolved_name_ident(span: Span, name: &str) -> Identifier {
-    Identifier::from_name_with_quoted(span, name, resolved_name_quote(name))
 }
 
 pub fn compare_table_name(

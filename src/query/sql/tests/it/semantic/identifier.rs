@@ -30,7 +30,6 @@ use databend_common_ast::parser::parse_sql;
 use databend_common_ast::parser::tokenize_sql;
 use databend_common_exception::Result;
 use databend_common_sql::NameResolutionContext;
-use databend_common_sql::resolved_name_ident;
 
 use crate::framework::golden::open_golden_file;
 use crate::framework::golden::write_case_title;
@@ -188,12 +187,12 @@ fn test_identifier_semantics() -> Result<()> {
 /// An identifier the code builds for a resolved name resolves to that name again when
 /// the AST is persisted and parsed back.
 #[test]
-fn test_resolved_name_ident_parses_back() -> Result<()> {
+fn test_resolved_identifier_parses_back() -> Result<()> {
     let context = NameResolutionContext::default();
     for name in [
         "pan", "Pan", "my col", "from", "row", "select", "default", "a`b", r#"a\"b"#, "列", "~",
     ] {
-        let ident = resolved_name_ident(None, name);
+        let ident = Identifier::resolved(None, name);
         let sql = format!(
             "SELECT {ident} FROM {ident}.t",
             ident = format_sql(&ident, FormatOptions::PERSISTED)?
