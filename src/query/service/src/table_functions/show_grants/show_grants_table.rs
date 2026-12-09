@@ -352,10 +352,11 @@ async fn show_account_grants(
     let expand_roles = settings.get_enable_expand_roles()?;
     let ident_quote = settings.get_sql_dialect()?.default_ident_quote();
     // A UDF is named by the name its identifier resolves to, in GRANT as in a call. The
-    // statements are written so that they name the same UDF when run with these settings.
+    // statements are written so that they name the same UDF when run with these settings,
+    // as `GRANT <privileges> ON UDF` or `GRANT OWNERSHIP ON UDF` reads it.
     let name_resolution_ctx = NameResolutionContext::try_from(settings.as_ref())?;
-    let udf_ident = |udf_name: &str| {
-        name_resolution_ctx.resolved_identifier(None, udf_name, NamePosition::Ident)
+    let udf_ident = |udf_name: &str, position: NamePosition| {
+        name_resolution_ctx.resolved_identifier(None, udf_name, position)
     };
     let current_user = ctx.get_current_user()?;
     let has_grant_priv = ctx
@@ -545,7 +546,7 @@ async fn show_account_grants(
                     grant_list.push(format!(
                         "GRANT {} ON UDF {} TO {}",
                         get_priv_str(grant_entry),
-                        udf_ident(udf_name)?,
+                        udf_ident(udf_name, NamePosition::Ident)?,
                         identity
                     ));
                 }
@@ -692,7 +693,7 @@ async fn show_account_grants(
                             privileges.push("OWNERSHIP".to_string());
                             grant_list.push(format!(
                                 "GRANT OWNERSHIP ON UDF {} TO {}",
-                                udf_ident(&name)?,
+                                udf_ident(&name, NamePosition::GrantObject)?,
                                 identity
                             ));
                         }

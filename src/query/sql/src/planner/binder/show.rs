@@ -193,10 +193,7 @@ impl Binder {
             select_builder.with_filter(format!("user = {}", QuotedString(user, '\'')));
         }
         if let Some(ShowLimit::Where { selection }) = limit {
-            select_builder.with_filter(format!(
-                "({})",
-                format_sql(&selection, FormatOptions::SESSION_SQL)?
-            ));
+            select_builder.with_filter_expr(selection)?;
         }
         let query = select_builder.build();
         debug!("show locks rewrite to: {:?}", query);

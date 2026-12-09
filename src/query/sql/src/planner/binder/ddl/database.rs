@@ -20,14 +20,12 @@ use databend_common_ast::ast::CreateDatabaseStmt;
 use databend_common_ast::ast::DatabaseEngine;
 use databend_common_ast::ast::DatabaseRef;
 use databend_common_ast::ast::DropDatabaseStmt;
-use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::SQLProperty;
 use databend_common_ast::ast::ShowCreateDatabaseStmt;
 use databend_common_ast::ast::ShowDatabasesStmt;
 use databend_common_ast::ast::ShowDropDatabasesStmt;
 use databend_common_ast::ast::ShowLimit;
 use databend_common_ast::ast::UndropDatabaseStmt;
-use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_config::GlobalConfig;
@@ -111,10 +109,7 @@ impl Binder {
                 select_builder.with_filter(format!("name LIKE {}", QuotedString(pattern, '\'')));
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!(
-                    "({})",
-                    format_sql(&selection, FormatOptions::SESSION_SQL)?
-                ));
+                select_builder.with_filter_expr(selection)?;
             }
             None => (),
         }
@@ -160,10 +155,7 @@ impl Binder {
                 select_builder.with_filter(format!("name LIKE {}", QuotedString(pattern, '\'')));
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!(
-                    "({})",
-                    format_sql(&selection, FormatOptions::SESSION_SQL)?
-                ));
+                select_builder.with_filter_expr(selection)?;
             }
             None => (),
         }

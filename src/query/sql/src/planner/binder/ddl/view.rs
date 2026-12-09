@@ -246,10 +246,7 @@ impl Binder {
                 select_builder.build()
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!(
-                    "({})",
-                    format_sql(&selection, FormatOptions::SESSION_SQL)?
-                ));
+                select_builder.with_filter_expr(selection)?;
                 select_builder.build()
             }
         };

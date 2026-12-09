@@ -305,7 +305,12 @@ fn test_resolved_identifier_resolves_back_with_the_same_settings() -> Result<()>
                 "SELECT a FROM zzph.t",
                 "SELECT a FROM zzph.zzph.t",
                 "SELECT * FROM (SELECT 1) AS v(zzph)",
+                "GRANT USAGE ON UDF zzph TO ROLE 'r'",
             ][..],
+        ),
+        (
+            NamePosition::GrantObject,
+            &["GRANT OWNERSHIP ON UDF zzph TO ROLE 'r'"][..],
         ),
         (
             NamePosition::AfterAs,
@@ -317,7 +322,10 @@ fn test_resolved_identifier_resolves_back_with_the_same_settings() -> Result<()>
         ),
     ];
     for context in contexts() {
-        for name in NAMES.iter().chain(&["Top", "Row", "Div"]) {
+        for name in NAMES
+            .iter()
+            .chain(&["Top", "Row", "Div", "warehouse", "Warehouse"])
+        {
             for (position, templates) in positions {
                 // Whether `written` for the name resolves to the name in every template.
                 let resolves = |written: &str| {

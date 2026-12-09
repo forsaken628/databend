@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::ShowColumnsStmt;
 use databend_common_ast::ast::ShowLimit;
-use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_exception::Result;
@@ -109,10 +107,7 @@ impl Binder {
                 select_builder.build()
             }
             Some(ShowLimit::Where { selection }) => {
-                select_builder.with_filter(format!(
-                    "({})",
-                    format_sql(&selection, FormatOptions::SESSION_SQL)?
-                ));
+                select_builder.with_filter_expr(selection)?;
                 select_builder.build()
             }
         };

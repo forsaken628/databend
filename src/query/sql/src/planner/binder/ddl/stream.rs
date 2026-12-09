@@ -15,10 +15,8 @@
 use databend_common_ast::ast::CreateStreamStmt;
 use databend_common_ast::ast::DescribeStreamStmt;
 use databend_common_ast::ast::DropStreamStmt;
-use databend_common_ast::ast::FormatOptions;
 use databend_common_ast::ast::ShowLimit;
 use databend_common_ast::ast::ShowStreamsStmt;
-use databend_common_ast::ast::format_sql;
 use databend_common_ast::ast::quote::QuotedIdent;
 use databend_common_ast::ast::quote::QuotedString;
 use databend_common_exception::Result;
@@ -175,10 +173,7 @@ impl Binder {
                         .with_filter(format!("name LIKE {}", QuotedString(pattern, '\'')));
                 }
                 ShowLimit::Where { selection } => {
-                    select_builder.with_filter(format!(
-                        "({})",
-                        format_sql(&selection, FormatOptions::SESSION_SQL)?
-                    ));
+                    select_builder.with_filter_expr(selection)?;
                 }
             }
         }

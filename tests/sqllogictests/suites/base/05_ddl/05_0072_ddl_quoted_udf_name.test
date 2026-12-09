@@ -142,6 +142,38 @@ GRANT OWNERSHIP ON UDF `My_Udf` TO ROLE `role_05_0072_quoted`
 statement ok
 grant ownership on udf "My_Udf" to role account_admin
 
+# The UDF of GRANT OWNERSHIP is read with WAREHOUSE and PROCEDURE reserved, unlike the
+# UDF of GRANT USAGE, and SHOW GRANTS writes each so that it reads back.
+statement ok
+drop function if exists warehouse
+
+statement ok
+create function `warehouse` as (x) -> x
+
+statement ok
+grant usage on udf warehouse to role role_05_0072_quoted
+
+statement ok
+grant ownership on udf `warehouse` to role role_05_0072_quoted
+
+query T rowsort
+select grants from show_grants('role', 'role_05_0072_quoted') where object_name = 'warehouse'
+----
+GRANT OWNERSHIP ON UDF `warehouse` TO ROLE `role_05_0072_quoted`
+GRANT USAGE ON UDF warehouse TO ROLE `role_05_0072_quoted`
+
+statement ok
+GRANT OWNERSHIP ON UDF `warehouse` TO ROLE `role_05_0072_quoted`
+
+statement ok
+GRANT USAGE ON UDF warehouse TO ROLE `role_05_0072_quoted`
+
+statement ok
+grant ownership on udf `warehouse` to role account_admin
+
+statement ok
+drop function `warehouse`
+
 statement ok
 revoke usage on udf identifier($target) from role role_05_0072_variable
 

@@ -645,7 +645,12 @@ fn test_ident_needs_quote_at() {
                 "SELECT * FROM (SELECT 1) AS v(zzph)",
                 "SELECT * FROM (SELECT 1, 2) AS v(a, zzph)",
                 "GRANT USAGE ON UDF zzph TO ROLE 'r'",
+                "SHOW GRANTS ON UDF zzph",
             ][..],
+        ),
+        (
+            NamePosition::GrantObject,
+            &["GRANT OWNERSHIP ON UDF zzph TO ROLE 'r'"][..],
         ),
         (
             NamePosition::AfterAs,

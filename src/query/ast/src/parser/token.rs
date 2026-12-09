@@ -2061,18 +2061,29 @@ impl TokenKind {
     }
 }
 
-/// Whether `name`, written unquoted, is lexed as one identifier or keyword token.
+/// The kind of the token that `name`, written unquoted, is lexed as, if it is lexed as
+/// one token.
+fn single_token_kind(name: &str) -> Option<TokenKind> {
+    let mut lexer = TokenKind::lexer(name);
+    let kind = lexer.next()?;
+    (lexer.span() == (0..name.len())).then_some(kind)
+}
+
+/// The kind of the identifier or keyword token that `name`, written unquoted, is lexed
+/// as, if it is lexed as one such token.
 ///
 /// A name of identifier characters can still be more than one token: a keyword is
 /// matched by its ASCII letters only, so a keyword followed by a character that only
 /// continues an identifier past ASCII, such as `select列`, is that keyword and then an
 /// identifier.
+pub(crate) fn word_token_kind(name: &str) -> Option<TokenKind> {
+    single_token_kind(name).filter(|kind| *kind == TokenKind::Ident || kind.is_keyword())
+}
+
+/// Whether `name`, written unquoted, is lexed as one identifier or keyword token, see
+/// [`word_token_kind`].
 pub fn is_one_word(name: &str) -> bool {
-    let mut lexer = TokenKind::lexer(name);
-    let Some(kind) = lexer.next() else {
-        return false;
-    };
-    lexer.span() == (0..name.len()) && (kind == TokenKind::Ident || kind.is_keyword())
+    word_token_kind(name).is_some()
 }
 
 /// Whether `name`, written unquoted, is lexed as one identifier token, not a keyword.
@@ -2082,28 +2093,16 @@ pub fn is_one_word(name: &str) -> bool {
 /// depending on the tokens after it, such as `interval + 1` read as an interval, or
 /// `current_date` read as a function call.
 pub fn is_ident_token(name: &str) -> bool {
-    let mut lexer = TokenKind::lexer(name);
-    lexer.next() == Some(TokenKind::Ident) && lexer.span() == (0..name.len())
-}
-
-/// The keyword that `name`, written unquoted, is lexed as, if it is one keyword token.
-pub(crate) fn lexed_keyword(name: &str) -> Option<TokenKind> {
-    let mut lexer = TokenKind::lexer(name);
-    let kind = lexer.next()?;
-    (lexer.span() == (0..name.len()) && kind.is_keyword()).then_some(kind)
+    single_token_kind(name) == Some(TokenKind::Ident)
 }
 
 /// Whether `name`, written unquoted, is lexed as one keyword that is not read as an
 /// identifier at some position: it is reserved as an identifier, or it is not read as a
 /// column reference in an expression.
 pub fn is_reserved_keyword(name: &str) -> bool {
-    let mut lexer = TokenKind::lexer(name);
-    let Some(kind) = lexer.next() else {
-        return false;
-    };
-    lexer.span() == (0..name.len())
-        && kind.is_keyword()
-        && (kind.is_reserved_ident(false) || kind.is_reserved_in_expr())
+    single_token_kind(name).is_some_and(|kind| {
+        kind.is_keyword() && (kind.is_reserved_ident(false) || kind.is_reserved_in_expr())
+    })
 }
 
 pub fn all_reserved_keywords() -> impl Iterator<Item = String> {
