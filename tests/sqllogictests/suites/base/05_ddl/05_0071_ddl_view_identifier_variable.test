@@ -60,6 +60,34 @@ select `from`, pan from v
 ----
 2 own
 
+# The column names of a view are stored in its definition too, each as one identifier.
+statement ok
+create or replace view v("a) cross join identifier_variable.cards --") as select id from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT * FROM (SELECT id FROM identifier_variable.t) AS v(`a) cross join identifier_variable.cards --`)
+
+query I
+select * from v
+----
+2
+
+# A column name resolves to the name it was created with, with the same settings.
+statement ok
+create or replace view v("Id", "from", x) as select id, pan, 1 from t
+
+query TT
+show create table v
+----
+v CREATE VIEW `identifier_variable`.`v` AS SELECT * FROM (SELECT id, pan, 1 FROM identifier_variable.t) AS v(`Id`, `from`, x)
+
+query ITI
+select "Id", "from", x from v
+----
+2 own 1
+
 # The name still resolves as it did: folded like an unquoted identifier.
 statement ok
 create table "my table"(id int)

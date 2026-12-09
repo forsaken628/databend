@@ -117,12 +117,7 @@ impl Interpreter for CreateViewInterpreter {
                         self.plan.column_names.len(),
                     )));
                 }
-                format!(
-                    "select * from ({}) {}({})",
-                    self.plan.subquery,
-                    self.plan.view_name,
-                    self.plan.column_names.join(", ")
-                )
+                self.plan.definition.clone()
             };
             options.insert(QUERY.to_string(), subquery);
             options.insert(OPT_KEY_QUERY_CATALOG.to_string(), self.plan.catalog.clone());

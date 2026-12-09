@@ -89,12 +89,7 @@ impl Interpreter for AlterViewInterpreter {
                             self.plan.column_names.len(),
                         )));
                     }
-                    format!(
-                        "select * from ({}) {}({})",
-                        self.plan.subquery,
-                        self.plan.view_name,
-                        self.plan.column_names.join(", ")
-                    )
+                    self.plan.definition.clone()
                 };
                 options.insert("query".to_string(), Some(subquery));
 
