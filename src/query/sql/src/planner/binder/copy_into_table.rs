@@ -122,7 +122,7 @@ impl Binder {
                     columns: vec![],
                     keep_database_name: false,
                 });
-                self.bind_copy_from_query_into_table(bind_context, plan, select_list, &alias)
+                self.bind_copy_from_query_into_table(bind_context, plan, Some(select_list), &alias)
                     .await
             }
         }
@@ -371,55 +371,9 @@ impl Binder {
             FileFormatParams::Parquet(fmt) if fmt.missing_field_as == NullAs::Error);
 
         if use_query {
-            let mut select_list = Vec::with_capacity(plan.required_source_schema.num_fields());
-            let case_sensitive = plan
-                .stage_table_info
-                .copy_into_table_options
-                .column_match_mode
-                == Some(ColumnMatchMode::CaseSensitive);
-            for dest_field in plan.required_source_schema.fields().iter() {
-                let column = Expr::ColumnRef {
-                    span: None,
-                    column: ColumnRef {
-                        database: None,
-                        table: None,
-                        column: AstColumnID::Name(if case_sensitive {
-                            Identifier::from_name_with_quoted(
-                                None,
-                                dest_field.name().to_string(),
-                                Some('"'),
-                            )
-                        } else {
-                            // FIXME(ident, external input): the column name is lowercased
-                            // so that the stage scan matches the file's field names
-                            // case-insensitively. That only holds while unquoted
-                            // identifiers are case-insensitive.
-                            Identifier::resolved_as_unquoted(None, dest_field.name().to_lowercase())
-                        }),
-                    },
-                };
-                // cast types to variant, a nested column keeps its STRUCT member names
-                // (see `TypeChecker::resolve_cast_to_variant`)
-                let expr = if dest_field.data_type().remove_nullable() == DataType::Variant {
-                    Expr::Cast {
-                        span: None,
-                        expr: Box::new(column),
-                        target_type: TypeName::Variant,
-                        pg_style: false,
-                    }
-                } else {
-                    column
-                };
-                select_list.push(SelectTarget::AliasedExpr {
-                    expr: Box::new(expr),
-                    alias: Some(Identifier::resolved(
-                        Span::None,
-                        dest_field.name().to_string(),
-                    )),
-                });
-            }
-
-            self.bind_copy_from_query_into_table(bind_ctx, plan, &select_list, &None)
+            // The select list is built from the fields of the files, see
+            // `copy_select_list`.
+            self.bind_copy_from_query_into_table(bind_ctx, plan, None, &None)
                 .await
         } else {
             Ok(Plan::CopyIntoTable(Box::new(plan)))
@@ -603,7 +557,7 @@ impl Binder {
         &mut self,
         bind_context: &mut BindContext,
         mut plan: CopyIntoTablePlan,
-        select_list: &[SelectTarget],
+        select_list: Option<&[SelectTarget]>,
         alias: &Option<TableAlias>,
     ) -> Result<Plan> {
         plan.collect_files(self.ctx.as_ref()).await?;
@@ -628,6 +582,15 @@ impl Binder {
                 ),
             )
             .await?;
+
+        let copy_select_list;
+        let select_list = match select_list {
+            Some(select_list) => select_list,
+            None => {
+                copy_select_list = Self::copy_select_list(&plan, &from_context)?;
+                &copy_select_list
+            }
+        };
 
         // Generate an analyzed select list with from context
         let select_list = self.normalize_select_list(&mut from_context, select_list)?;
@@ -672,6 +635,86 @@ impl Binder {
         }));
 
         Ok(Plan::CopyIntoTable(Box::new(plan)))
+    }
+
+    /// The select list of `COPY INTO <table> FROM <location>`: a column of the table
+    /// reads the field of the files that `column_match_mode` matches with its name, so it
+    /// does not depend on how the session folds identifiers. A field is matched by its
+    /// exact name, or, unless the match is case-sensitive, by its name in lowercase when
+    /// no field has the exact name.
+    fn copy_select_list(
+        plan: &CopyIntoTablePlan,
+        from_context: &BindContext,
+    ) -> Result<Vec<SelectTarget>> {
+        let case_sensitive = plan
+            .stage_table_info
+            .copy_into_table_options
+            .column_match_mode
+            == Some(ColumnMatchMode::CaseSensitive);
+        let mut select_list = Vec::with_capacity(plan.required_source_schema.num_fields());
+        for dest_field in plan.required_source_schema.fields().iter() {
+            let name = dest_field.name();
+            let exact = from_context
+                .columns
+                .iter()
+                .filter(|column| column.column_name == *name)
+                .collect::<Vec<_>>();
+            let matched = if !exact.is_empty() || case_sensitive {
+                exact
+            } else {
+                let lowercase = name.to_lowercase();
+                from_context
+                    .columns
+                    .iter()
+                    .filter(|column| column.column_name.to_lowercase() == lowercase)
+                    .collect()
+            };
+            let field = match matched.as_slice() {
+                [field] => field.column_name.clone(),
+                [] => {
+                    return Err(ErrorCode::SemanticError(format!(
+                        "column {name} doesn't exist"
+                    )));
+                }
+                _ => {
+                    return Err(ErrorCode::SemanticError(format!(
+                        "column {name} reference or alias is ambiguous, please use another alias name"
+                    )));
+                }
+            };
+            // The field is named exactly, quoted. Where quoted identifiers are case
+            // insensitive, unquoted ones are too and the names of the table are
+            // lowercase: the stage scan then also matches the field case-insensitively.
+            let column = Expr::ColumnRef {
+                span: None,
+                column: ColumnRef {
+                    database: None,
+                    table: None,
+                    column: AstColumnID::Name(Identifier::from_name_with_quoted(
+                        None,
+                        field,
+                        Some('"'),
+                    )),
+                },
+            };
+            // cast types to variant, a nested column keeps its STRUCT member names
+            // (see `TypeChecker::resolve_cast_to_variant`)
+            let expr = if dest_field.data_type().remove_nullable() == DataType::Variant {
+                Expr::Cast {
+                    span: None,
+                    expr: Box::new(column),
+                    target_type: TypeName::Variant,
+                    pg_style: false,
+                }
+            } else {
+                column
+            };
+            select_list.push(SelectTarget::AliasedExpr {
+                expr: Box::new(expr),
+                alias: Some(Identifier::resolved(Span::None, name.to_string())),
+            });
+        }
+        Ok(select_list)
     }
 
     pub(crate) async fn parse_values_str(&self, values_str: &str) -> Result<Vec<Expr>> {

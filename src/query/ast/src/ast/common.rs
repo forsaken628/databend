@@ -117,17 +117,6 @@ impl Identifier {
         Self::from_name_with_quoted(span, name, quote)
     }
 
-    /// A resolved name used as an unquoted identifier. Binding folds it again, so it only
-    /// resolves to `name` when `name` is a plain lowercase name, and it is written
-    /// verbatim.
-    ///
-    /// Every caller is a known problem, marked `FIXME(ident)`: the name comes from
-    /// outside Databend, or the code needs to match it in a way an identifier cannot
-    /// express.
-    pub fn resolved_as_unquoted(span: Span, name: impl Into<String>) -> Self {
-        Self::unquoted(span, name)
-    }
-
     /// The hole `IDENTIFIER(:index)` of a script template.
     pub fn hole(span: Span, index: usize) -> Self {
         Self {

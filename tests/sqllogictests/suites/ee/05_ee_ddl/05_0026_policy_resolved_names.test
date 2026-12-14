@@ -71,6 +71,35 @@ select "Pan", pan from mk
 ----
 masked:4111 other
 
+# `SELECT *` applies the policy once, to the column's own value.
+query TT
+select * from mk
+----
+masked:4111 other
+
+# A policy argument of USING is the column of that name, not another one folded to it.
+statement ok
+create masking policy mask_by_role as (val string, r string) returns string -> concat(r, ':', val)
+
+statement ok
+create table mr(v string, "Role" string, role string)
+
+statement ok
+insert into mr values ('x', 'admin', 'guest')
+
+statement ok
+alter table mr modify column v set masking policy mask_by_role using (v, "Role")
+
+query T
+select v from mr
+----
+admin:x
+
+query TTT
+select * from mr
+----
+admin:x admin guest
+
 statement ok
 create table "MkT"("Pan" string)
 
@@ -96,6 +125,12 @@ alter table mk modify column "Pan" unset masking policy
 
 statement ok
 alter table "MkT" modify column "Pan" unset masking policy
+
+statement ok
+alter table mr modify column v unset masking policy
+
+statement ok
+drop masking policy mask_by_role
 
 statement ok
 drop row access policy rap_east

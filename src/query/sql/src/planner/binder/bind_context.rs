@@ -963,6 +963,32 @@ impl BindContext {
 
     // Search bound column recursively from the parent context.
     // If current context found results, it'll stop searching.
+    /// The column of this context, or of an enclosing one, named exactly `name` and
+    /// qualified like `database` and `table`. It is for a column the planner named, such
+    /// as the inner column `t:a` of a tuple, which is found by its name as it is, not as
+    /// an identifier: the name is not normalized and never matches another case. `None`
+    /// if there is none, or more than one.
+    pub(crate) fn find_column_by_exact_name(
+        &self,
+        database: Option<&str>,
+        table: Option<&str>,
+        name: &str,
+    ) -> Option<ColumnBinding> {
+        let mut bind_context: &BindContext = self;
+        loop {
+            let mut found = bind_context
+                .columns
+                .iter()
+                .filter(|binding| Self::match_column_binding(database, table, name, binding));
+            match (found.next(), found.next()) {
+                (Some(binding), None) => return Some(binding.clone()),
+                (Some(_), Some(_)) => return None,
+                (None, _) => {}
+            }
+            bind_context = bind_context.parent.as_deref()?;
+        }
+    }
+
     fn search_bound_columns_recursively(
         &self,
         database: Option<&str>,

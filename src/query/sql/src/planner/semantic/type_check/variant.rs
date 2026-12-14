@@ -16,7 +16,6 @@ use std::collections::VecDeque;
 
 use databend_common_ast::Span;
 use databend_common_ast::ast::Expr;
-use databend_common_ast::ast::Identifier;
 use databend_common_ast::ast::Literal;
 use databend_common_ast::ast::MapAccessor;
 use databend_common_ast::ast::TypeName;
@@ -43,7 +42,6 @@ use super::TypeChecker;
 use crate::BaseTableColumn;
 use crate::ColumnBinding;
 use crate::ColumnEntry;
-use crate::binder::NameResolutionResult;
 use crate::binder::VirtualColumnName;
 use crate::binder::wrap_cast;
 use crate::plans::BoundColumnRef;
@@ -891,28 +889,22 @@ where A: super::TypeCheckAdapter
             };
         }
 
-        // FIXME(ident, external input): built from resolved field names and not normalized,
-        // but an unquoted reference also matches case-insensitively on stage and MV storage
-        // scans, where field names come from files.
-        let inner_column_ident = Identifier::resolved_as_unquoted(span, names.join(":"));
-        match self.bind_context.resolve_name(
+        // The inner column is bound with the name the planner gave it, from the names of
+        // the column and its fields.
+        let inner_column = self.bind_context.find_column_by_exact_name(
             column.database_name.as_deref(),
             column.table_name.as_deref(),
-            &inner_column_ident,
-            self.aliases,
-            self.name_resolution_ctx,
-        ) {
-            Ok(result) => {
-                let (scalar, data_type) = match result {
-                    NameResolutionResult::Column(column) => {
-                        let data_type = *column.data_type.clone();
-                        (BoundColumnRef { span, column }.into(), data_type)
-                    }
-                    _ => unreachable!(),
-                };
-                Ok(Box::new((scalar, data_type)))
+            &names.join(":"),
+        );
+        match inner_column {
+            Some(column) => {
+                let data_type = *column.data_type.clone();
+                Ok(Box::new((
+                    BoundColumnRef { span, column }.into(),
+                    data_type,
+                )))
             }
-            Err(_) => {
+            None => {
                 // inner column is not exist in view, desugar it into a `get` function.
                 let mut scalar: ScalarExpr = BoundColumnRef { span, column }.into();
                 while let Some((idx, table_data_type)) = index_with_types.pop_front() {

@@ -22,5 +22,51 @@ select count("Col") from obfuscate("Obf")
 ----
 2
 
+# COPY matches the fields of the files to the columns of the table by COLUMN_MATCH_MODE,
+# whatever the identifier settings.
+statement ok
+create or replace stage resolved_names_stage
+
+statement ok
+copy into @resolved_names_stage from (select 7 as "Type", 8 as "Pan") file_format=(type=parquet)
+
+statement ok
+create table c_lower(type int, pan int)
+
+statement ok
+create table c_upper("Type" int, "Pan" int)
+
+statement ok
+copy into c_lower from @resolved_names_stage file_format=(type=parquet) force=true
+
+statement ok
+copy into c_upper from @resolved_names_stage file_format=(type=parquet) column_match_mode=case_sensitive force=true
+
+statement error (?s)1065.*column type doesn't exist
+copy into c_lower from @resolved_names_stage file_format=(type=parquet) column_match_mode=case_sensitive force=true
+
+statement ok
+set unquoted_ident_case_sensitive = 1
+
+statement ok
+copy into c_lower from @resolved_names_stage file_format=(type=parquet) force=true
+
+statement ok
+unset unquoted_ident_case_sensitive
+
+query II
+select * from c_lower
+----
+7 8
+7 8
+
+query II
+select * from c_upper
+----
+7 8
+
+statement ok
+drop stage resolved_names_stage
+
 statement ok
 drop database case_resolved_names

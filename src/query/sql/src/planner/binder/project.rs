@@ -35,7 +35,9 @@ use databend_common_ast::visit::WalkMut;
 use databend_common_exception::ErrorCode;
 use databend_common_exception::Result;
 use databend_common_expression::Column;
+use databend_common_expression::ColumnId;
 use databend_common_expression::Scalar;
+use databend_common_expression::TableSchemaRef;
 use databend_common_license::license::Feature;
 use databend_common_license::license_manager::LicenseManagerSwitch;
 use databend_common_users::UserApiProvider;
@@ -51,6 +53,7 @@ use super::grouped_select::SelectItems;
 use super::select_clauses::SelectClauses;
 use super::select_clauses::SelectItemSource;
 use crate::ColumnEntry;
+use crate::IndexType;
 use crate::NameResolutionContext;
 use crate::Symbol;
 use crate::TypeChecker;
@@ -750,8 +753,6 @@ impl Binder {
                             policy_info.policy_id,
                             policy_info.columns_ids.clone(),
                             table_schema,
-                            column_binding.database_name.clone(),
-                            column_binding.table_name.clone(),
                             missing_masking_policy_hint(
                                 self.dialect,
                                 table_entry.database(),
@@ -766,11 +767,10 @@ impl Binder {
         };
 
         // If no masking policy, return None
-        let (policy_id, using_columns, table_schema, database, table, missing_policy_hint) =
-            match policy_data {
-                Some(data) => data,
-                None => return Ok(None),
-            };
+        let (policy_id, using_columns, table_schema, missing_policy_hint) = match policy_data {
+            Some(data) => data,
+            None => return Ok(None),
+        };
 
         // Fetch the masking policy via cache (sync fast path, async fallback)
         let tenant = self.ctx.get_tenant();
@@ -806,77 +806,99 @@ impl Binder {
             }
         })?;
 
-        // Create parameter mapping: each parameter maps to a column reference
-        // The key insight: use Expr::ColumnRef with full path (database.table.column)
-        // This ensures TypeChecker can resolve the columns even in complex queries
-        let args_map: HashMap<_, _> = cached
-            .args
-            .iter()
-            .enumerate()
-            .map(|(param_idx, (param_name, _))| {
-                let column_id = using_columns.get(param_idx).ok_or_else(|| {
-                    ErrorCode::Internal(format!(
-                        "Masking policy metadata is corrupted: policy requires {} parameters, \
-                         but only {} columns are configured in USING clause.",
-                        cached.args.len(),
-                        using_columns.len()
-                    ))
-                })?;
-
-                let field_name = table_schema
-                    .fields()
-                    .iter()
-                    .find(|f| f.column_id == *column_id)
-                    .map(|f| f.name.clone())
-                    .unwrap_or_else(|| format!("column_{}", column_id));
-
-                let column_ref = Expr::ColumnRef {
-                    span: None,
-                    column: ColumnRef {
-                        database: database
-                            .as_ref()
-                            .map(|d| Identifier::resolved(None, d.clone())),
-                        table: table
-                            .as_ref()
-                            .map(|t| Identifier::resolved(None, t.clone())),
-                        column: ColumnID::Name(Identifier::resolved(None, field_name)),
-                    },
-                };
-
-                Ok((param_name.as_str(), column_ref))
-            })
-            .collect::<Result<_>>()?;
-
-        // Replace parameters in the masking policy expression
-        let replaced_expr =
-            TypeChecker::<()>::clone_expr_with_replacement(&cached.expr, |nest_expr| {
-                // Parameter names are already normalized to lowercase at policy creation
-                if let Expr::ColumnRef { column, .. } = nest_expr
-                    && let Some(arg) = args_map.get(column.column.name().to_lowercase().as_str())
-                {
-                    Ok(Some(arg.clone()))
-                } else {
-                    Ok(None)
-                }
+        // Bind the policy body with each parameter standing for its column of USING, the
+        // column of this table and not another one of that name, unmasked: the policy is
+        // applied once, to the values of the columns.
+        let mut policy_context = BindContext::new();
+        for (param_idx, (param_name, _)) in cached.args.iter().enumerate() {
+            let column_id = using_columns.get(param_idx).ok_or_else(|| {
+                ErrorCode::Internal(format!(
+                    "Masking policy metadata is corrupted: policy requires {} parameters, \
+                     but only {} columns are configured in USING clause.",
+                    cached.args.len(),
+                    using_columns.len()
+                ))
             })?;
+            let argument =
+                self.policy_argument_binding(bind_context, table_index, *column_id, &table_schema)?;
+            policy_context.add_column_binding(ColumnBinding {
+                database_name: None,
+                table_name: None,
+                column_name: param_name.clone(),
+                column_name_lower: None,
+                visibility: Visibility::Visible,
+                ..argument
+            });
+        }
 
-        // FIXME(ident): the arguments are bound again by name, and the type checker masks a
-        // masked column it binds, so `SELECT *` applies the policy twice:
-        // `masked:masked:4111` for a policy `concat('masked:', val)`.
-        // Now resolve the replaced expression using TypeChecker
-        // IMPORTANT: Use the provided bind_context which has all the necessary column information
-        let mut bind_ctx = bind_context.clone();
+        // Parameter names are normalized to lowercase at policy creation, and a reference
+        // to a parameter is matched by its lowercase name.
+        let body = TypeChecker::<()>::clone_expr_with_replacement(&cached.expr, |nest_expr| {
+            if let Expr::ColumnRef { span, column } = nest_expr
+                && let Some((param_name, _)) = cached
+                    .args
+                    .iter()
+                    .find(|(param_name, _)| *param_name == column.column.name().to_lowercase())
+            {
+                Ok(Some(Expr::ColumnRef {
+                    span: *span,
+                    column: ColumnRef {
+                        database: None,
+                        table: None,
+                        column: ColumnID::Name(Identifier::resolved(*span, param_name.clone())),
+                    },
+                }))
+            } else {
+                Ok(None)
+            }
+        })?;
+
         let mut type_checker = TypeChecker::try_create(
-            &mut bind_ctx,
+            &mut policy_context,
             self.ctx.clone(),
             &self.name_resolution_ctx,
             self.metadata.clone(),
             &[],
             false, // forbid_udf
         )?;
+        type_checker.set_apply_masking_policy(false);
 
-        let (scalar, _data_type) = *type_checker.resolve(&replaced_expr)?;
+        let (scalar, _data_type) = *type_checker.resolve(&body)?;
         Ok(Some(scalar))
+    }
+
+    /// The binding of the column `column_id` of the table `table_index` in `bind_context`.
+    fn policy_argument_binding(
+        &self,
+        bind_context: &BindContext,
+        table_index: IndexType,
+        column_id: ColumnId,
+        table_schema: &TableSchemaRef,
+    ) -> Result<ColumnBinding> {
+        let metadata = self.metadata.read();
+        bind_context
+            .columns
+            .iter()
+            .find(|binding| {
+                binding.table_index == Some(table_index)
+                    && matches!(
+                        metadata.column(binding.index),
+                        ColumnEntry::BaseTableColumn(column)
+                            if column.column_id == column_id && column.path_indices.is_none()
+                    )
+            })
+            .cloned()
+            .ok_or_else(|| {
+                let name = table_schema
+                    .fields()
+                    .iter()
+                    .find(|f| f.column_id == column_id)
+                    .map(|f| f.name.clone())
+                    .unwrap_or_else(|| format!("column_{column_id}"));
+                ErrorCode::SemanticError(format!(
+                    "column {name} of the masking policy is not available here"
+                ))
+            })
     }
 }
 
