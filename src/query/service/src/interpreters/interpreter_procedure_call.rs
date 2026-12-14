@@ -78,7 +78,9 @@ impl Interpreter for CallProcedureInterpreter {
                 for (arg, arg_name) in self.plan.args.iter().zip(self.plan.arg_names.iter()) {
                     declares.push(DeclareItem::Var(DeclareVar {
                         span: None,
-                        name: Identifier::from_name(None, arg_name),
+                        // FIXME(ident): `arg_name` is the `Display` text of the argument
+                        // identifier, so `"Arg"` is declared as the variable `"Arg"`.
+                        name: Identifier::unquoted(None, arg_name),
                         data_type: None,
                         default: Some(arg.clone()),
                     }));

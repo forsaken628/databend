@@ -83,7 +83,7 @@ fn test_stored_names() {
 #[test]
 fn test_distinct_sql_for_different_alias_lists() {
     let alias = |columns| TableAlias {
-        name: Identifier::from_name(None, "v"),
+        name: Identifier::unquoted(None, "v"),
         columns,
         keep_database_name: false,
     };

@@ -553,12 +553,18 @@ impl Binder {
             .columns_ids
             .iter()
             .filter_map(|col_id| fields.iter().find(|t| t.column_id == *col_id))
+            // FIXME(ident, security): a resolved column name built unquoted; binding
+            // folds it again. With columns `"Region"` and `region`, a policy on
+            // `"Region"` is evaluated on `region` and returns other rows.
             .map(|t| Expr::ColumnRef {
                 span: None,
                 column: ColumnRef {
                     database: None,
                     table: None,
-                    column: ast::ColumnID::Name(Identifier::from_name(None, t.name.to_string())),
+                    column: ast::ColumnID::Name(Identifier::resolved_as_unquoted(
+                        None,
+                        t.name.to_string(),
+                    )),
                 },
             })
             .collect();

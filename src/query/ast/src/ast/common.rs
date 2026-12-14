@@ -24,6 +24,7 @@ use ethnum::i256;
 use super::quote::QuotedString;
 use crate::Span;
 use crate::ast::quote::QuotedIdent;
+use crate::ast::quote::ident_needs_quote;
 use crate::parser::token::is_ident_token;
 
 // Identifier of table name or column name.
@@ -68,7 +69,7 @@ impl Identifier {
             return None;
         }
         if is_ident_token(name) {
-            return Some(Self::from_name(span, name));
+            return Some(Self::unquoted(span, name));
         }
         let name = if folds {
             name.to_lowercase()
@@ -78,12 +79,47 @@ impl Identifier {
         Some(Self::from_name_with_quoted(span, name, Some('`')))
     }
 
-    pub fn from_name(span: Span, name: impl Into<String>) -> Self {
+    // Identifiers built by code, rather than read by the parser. Pick the constructor by
+    // what the name is: whether it needs a quote follows from that.
+
+    /// A fixed name that the code writes, such as a function name or the name of an
+    /// internal column. It is a plain name, so it needs no quote.
+    pub fn plain(span: Span, name: impl Into<String>) -> Self {
+        let name = name.into();
+        debug_assert!(!ident_needs_quote(&name), "{name:?} is not a plain name");
+        Self::unquoted(span, name)
+    }
+
+    /// A name read as if it were written without quotes, for a name that a user or an
+    /// API gives as text: binding folds it like an unquoted identifier, and it is written
+    /// verbatim.
+    pub fn unquoted(span: Span, name: impl Into<String>) -> Self {
         Self {
             span,
             name: name.into(),
             quote: None,
             ident_type: IdentifierType::None,
+        }
+    }
+
+    /// A resolved name used as an unquoted identifier. Binding folds it again, so it only
+    /// resolves to `name` when `name` is a plain lowercase name, and it is written
+    /// verbatim: a name such as `Pan` names `pan`, which may be another column.
+    ///
+    /// Every caller is a known problem, marked `FIXME(ident)`: a resolved name should be
+    /// built with `NameResolutionContext::resolved_identifier`, or not go through name
+    /// resolution again.
+    pub fn resolved_as_unquoted(span: Span, name: impl Into<String>) -> Self {
+        Self::unquoted(span, name)
+    }
+
+    /// The hole `IDENTIFIER(:index)` of a script template.
+    pub fn hole(span: Span, index: usize) -> Self {
+        Self {
+            span,
+            name: index.to_string(),
+            quote: None,
+            ident_type: IdentifierType::Hole,
         }
     }
 

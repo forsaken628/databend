@@ -367,10 +367,10 @@ impl MaterializedViewRewriter {
                 column: ColumnRef {
                     database: None,
                     table: None,
-                    column: ColumnID::Name(Identifier::from_name(None, CHANGE_ROW_ID_COL_NAME)),
+                    column: ColumnID::Name(Identifier::plain(None, CHANGE_ROW_ID_COL_NAME)),
                 },
             }),
-            alias: Some(Identifier::from_name(
+            alias: Some(Identifier::plain(
                 None,
                 MATERIALIZED_VIEW_SOURCE_ROW_ID_COLUMN,
             )),
@@ -551,7 +551,7 @@ impl AggregateExprRewriter<'_> {
         Expr::FunctionCall {
             span: original.span(),
             func: FunctionCall {
-                name: Identifier::from_name(original.span(), name),
+                name: Identifier::plain(original.span(), name),
                 ..func.clone()
             },
         }
@@ -605,7 +605,7 @@ impl AggregateExprRewriter<'_> {
             span: expr.span(),
             func: FunctionCall {
                 distinct: false,
-                name: Identifier::from_name(expr.span(), "if"),
+                name: Identifier::plain(expr.span(), "if"),
                 args: vec![
                     Expr::BinaryOp {
                         span: expr.span(),
@@ -679,7 +679,7 @@ impl VisitorMut for AggregateExprRewriter<'_> {
                     span: expr.span(),
                     func: FunctionCall {
                         distinct: false,
-                        name: Identifier::from_name(expr.span(), "count_state"),
+                        name: Identifier::plain(expr.span(), "count_state"),
                         args: vec![],
                         params: vec![],
                         order_by: vec![],

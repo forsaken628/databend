@@ -1145,7 +1145,7 @@ impl Default for FunctionCall {
     fn default() -> Self {
         Self {
             distinct: false,
-            name: Identifier::from_name(None, ""),
+            name: Identifier::unquoted(None, ""),
             args: vec![],
             params: vec![],
             order_by: vec![],

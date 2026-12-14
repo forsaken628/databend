@@ -390,7 +390,10 @@ impl Binder {
                                 Some('"'),
                             )
                         } else {
-                            Identifier::from_name(None, dest_field.name().to_lowercase())
+                            // FIXME(ident): a resolved name, lowercased so that the
+                            // stage scan matches it case-insensitively. That only holds
+                            // while unquoted identifiers are case-insensitive.
+                            Identifier::resolved_as_unquoted(None, dest_field.name().to_lowercase())
                         }),
                     },
                 };
@@ -408,7 +411,8 @@ impl Binder {
                 };
                 select_list.push(SelectTarget::AliasedExpr {
                     expr: Box::new(expr),
-                    alias: Some(Identifier::from_name(
+                    // FIXME(ident): a resolved column name; binding folds it again.
+                    alias: Some(Identifier::resolved_as_unquoted(
                         Span::None,
                         dest_field.name().to_string(),
                     )),
