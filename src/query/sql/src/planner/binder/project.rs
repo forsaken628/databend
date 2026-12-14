@@ -830,18 +830,16 @@ impl Binder {
                     .map(|f| f.name.clone())
                     .unwrap_or_else(|| format!("column_{}", column_id));
 
-                // FIXME(ident): resolved names built unquoted; binding folds them again,
-                // so `"Pan"` binds `pan`, another column or none.
                 let column_ref = Expr::ColumnRef {
                     span: None,
                     column: ColumnRef {
                         database: database
                             .as_ref()
-                            .map(|d| Identifier::resolved_as_unquoted(None, d.clone())),
+                            .map(|d| Identifier::resolved(None, d.clone())),
                         table: table
                             .as_ref()
-                            .map(|t| Identifier::resolved_as_unquoted(None, t.clone())),
-                        column: ColumnID::Name(Identifier::resolved_as_unquoted(None, field_name)),
+                            .map(|t| Identifier::resolved(None, t.clone())),
+                        column: ColumnID::Name(Identifier::resolved(None, field_name)),
                     },
                 };
 
@@ -862,6 +860,9 @@ impl Binder {
                 }
             })?;
 
+        // FIXME(ident): the arguments are bound again by name, and the type checker masks a
+        // masked column it binds, so `SELECT *` applies the policy twice:
+        // `masked:masked:4111` for a policy `concat('masked:', val)`.
         // Now resolve the replaced expression using TypeChecker
         // IMPORTANT: Use the provided bind_context which has all the necessary column information
         let mut bind_ctx = bind_context.clone();

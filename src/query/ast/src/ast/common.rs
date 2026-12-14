@@ -102,13 +102,28 @@ impl Identifier {
         }
     }
 
+    /// A resolved name, such as a column name of a table schema, used as an identifier
+    /// that binding resolves to it again.
+    ///
+    /// A name that Databend stored was normalized by the identifier settings it was
+    /// written with: it is lowercase where unquoted names are folded. With the same
+    /// settings, a name with uppercase was written quoted, so it is quoted to keep its
+    /// case, and a name that is not one token is quoted to read as one. A name written
+    /// outside Databend, such as a field of a file or an external table, need not follow
+    /// this.
+    pub fn resolved(span: Span, name: impl Into<String>) -> Self {
+        let name = name.into();
+        let quote = (name != name.to_lowercase() || ident_needs_quote(&name)).then_some('`');
+        Self::from_name_with_quoted(span, name, quote)
+    }
+
     /// A resolved name used as an unquoted identifier. Binding folds it again, so it only
     /// resolves to `name` when `name` is a plain lowercase name, and it is written
-    /// verbatim: a name such as `Pan` names `pan`, which may be another column.
+    /// verbatim.
     ///
-    /// Every caller is a known problem, marked `FIXME(ident)`: a resolved name should be
-    /// built with `NameResolutionContext::resolved_identifier`, or not go through name
-    /// resolution again.
+    /// Every caller is a known problem, marked `FIXME(ident)`: the name comes from
+    /// outside Databend, or the code needs to match it in a way an identifier cannot
+    /// express.
     pub fn resolved_as_unquoted(span: Span, name: impl Into<String>) -> Self {
         Self::unquoted(span, name)
     }

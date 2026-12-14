@@ -202,10 +202,8 @@ fn build_subquery(
     fields: &[Field],
     model_table_name: &str,
 ) -> Box<Query> {
-    // FIXME(ident): the database, table and column names are resolved names built
-    // unquoted; binding folds them again, so `"Obf"` or `"Col"` are not found.
-    let database = Identifier::resolved_as_unquoted(None, database);
-    let table_name = Identifier::resolved_as_unquoted(None, table_name);
+    let database = Identifier::resolved(None, database);
+    let table_name = Identifier::resolved(None, table_name);
 
     let table = TableReference::Table {
         span: None,
@@ -229,10 +227,7 @@ fn build_subquery(
                 ColumnRef {
                     database: Some(database.clone()),
                     table: Some(table_name.clone()),
-                    column: ColumnID::Name(Identifier::resolved_as_unquoted(
-                        None,
-                        field.name.clone(),
-                    )),
+                    column: ColumnID::Name(Identifier::resolved(None, field.name.clone())),
                 },
                 5,
                 field.name.clone(),
@@ -247,7 +242,7 @@ fn build_subquery(
             let input = ColumnRef {
                 database: Some(database.clone()),
                 table: Some(table_name.clone()),
-                column: ColumnID::Name(Identifier::resolved_as_unquoted(None, field.name.clone())),
+                column: ColumnID::Name(Identifier::resolved(None, field.name.clone())),
             };
             match &field.params {
                 Params::None => SelectTarget::AliasedExpr {
@@ -261,10 +256,7 @@ fn build_subquery(
                     ColumnRef {
                         database: None,
                         table: Some(Identifier::plain(None, model_table_name)),
-                        column: ColumnID::Name(Identifier::resolved_as_unquoted(
-                            None,
-                            field.name.clone(),
-                        )),
+                        column: ColumnID::Name(Identifier::resolved(None, field.name.clone())),
                     },
                     gen_params.clone(),
                     *seed,
@@ -358,7 +350,7 @@ fn markov_generate(
                 lambda: None,
             },
         }),
-        alias: Some(Identifier::resolved_as_unquoted(None, alias)),
+        alias: Some(Identifier::resolved(None, alias)),
     }
 }
 
@@ -383,7 +375,7 @@ fn markov_train(src: ColumnRef, order: u64, alias: String) -> SelectTarget {
                 lambda: None,
             },
         }),
-        alias: Some(Identifier::resolved_as_unquoted(None, alias)),
+        alias: Some(Identifier::resolved(None, alias)),
     }
 }
 
@@ -411,7 +403,7 @@ fn feistel_obfuscate(src: ColumnRef, seed: u64, alias: String) -> SelectTarget {
                 lambda: None,
             },
         }),
-        alias: Some(Identifier::resolved_as_unquoted(None, alias)),
+        alias: Some(Identifier::resolved(None, alias)),
     }
 }
 

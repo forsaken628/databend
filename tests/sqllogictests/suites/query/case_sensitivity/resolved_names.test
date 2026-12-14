@@ -1,0 +1,26 @@
+# Names that the planner reads from a table and binds again keep their case.
+statement ok
+create or replace database case_resolved_names
+
+statement ok
+use case_resolved_names
+
+# OBFUSCATE rewrites to a query over the table, naming its database, table and columns.
+statement ok
+create table "Obf"("Col" string, n int)
+
+statement ok
+insert into "Obf" values ('abc', 1), ('abd', 2)
+
+query I
+select count(*) from obfuscate("Obf")
+----
+2
+
+query I
+select count("Col") from obfuscate("Obf")
+----
+2
+
+statement ok
+drop database case_resolved_names

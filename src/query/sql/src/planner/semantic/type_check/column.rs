@@ -394,14 +394,12 @@ where A: TypeCheckAdapter
                             .map(|f| f.name.clone())
                             .unwrap_or_else(|| format!("column_{column_id}"));
 
-                        // FIXME(ident): resolved names built unquoted; binding folds
-                        // them again, so `"Pan"` binds `pan`, another column or none.
                         Ok(Expr::ColumnRef {
                             span: None,
                             column: ast::ColumnRef {
-                                database: database.map(|d| Identifier::resolved_as_unquoted(None, d.to_string())),
-                                table: table.map(|t| Identifier::resolved_as_unquoted(None, t.to_string())),
-                                column: ast::ColumnID::Name(Identifier::resolved_as_unquoted(
+                                database: database.map(|d| Identifier::resolved(None, d.to_string())),
+                                table: table.map(|t| Identifier::resolved(None, t.to_string())),
+                                column: ast::ColumnID::Name(Identifier::resolved(
                                     None, field_name,
                                 )),
                             },

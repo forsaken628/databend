@@ -891,8 +891,9 @@ where A: super::TypeCheckAdapter
             };
         }
 
-        // FIXME(ident): built from resolved field names; not normalized, but an unquoted
-        // reference also matches case-insensitively on stage and MV storage scans.
+        // FIXME(ident, external input): built from resolved field names and not normalized,
+        // but an unquoted reference also matches case-insensitively on stage and MV storage
+        // scans, where field names come from files.
         let inner_column_ident = Identifier::resolved_as_unquoted(span, names.join(":"));
         match self.bind_context.resolve_name(
             column.database_name.as_deref(),

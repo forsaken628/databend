@@ -628,16 +628,14 @@ impl TableRefVisitor {
                 self.cache_miss = true;
                 return;
             }
-            // FIXME(ident): the current catalog is a resolved name; built unquoted,
-            // normalizing it below folds it again.
-            let catalog = table.catalog.clone().unwrap_or_else(|| {
-                Identifier::resolved_as_unquoted(None, self.ctx.get_current_catalog())
-            });
-            // FIXME(ident): the current database is a resolved name; built unquoted,
-            // normalizing it below folds it again.
-            let database = table.database.clone().unwrap_or_else(|| {
-                Identifier::resolved_as_unquoted(None, self.ctx.get_current_database())
-            });
+            let catalog = table
+                .catalog
+                .clone()
+                .unwrap_or_else(|| Identifier::resolved(None, self.ctx.get_current_catalog()));
+            let database = table
+                .database
+                .clone()
+                .unwrap_or_else(|| Identifier::resolved(None, self.ctx.get_current_database()));
 
             let catalog_name = normalize_identifier(&catalog, &self.name_resolution_ctx).name;
             let database_name = normalize_identifier(&database, &self.name_resolution_ctx).name;
